@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software in astronomical data reduction or research, please cite it using the metadata below."
+type: software
+title: "cross-frc-coadd: Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power"
+version: 0.1.0
+date-released: "2026-12-28"
+license: MIT
+repository-code: "https://github.com/roma-derski/cross-frc-coadd"
+url: "https://github.com/roma-derski/cross-frc-coadd"
+abstract: >-
+  A blind, non-parametric Fourier proper coaddition library for registered
+  astronomical image stacks. Estimates frequency- and azimuth-dependent
+  Zackay & Ofek (2017) transfer weights directly from leave-one-out Fourier
+  cross-power with exact finite-N debiasing and a dither-phase-invariant
+  2x2-blocked temporal-residual noise estimator.
+keywords:
+  - astronomy
+  - image coaddition
+  - Fourier ring correlation
+  - optical transfer function
+  - proper coaddition
+authors:
+  - family-names: Malizderskyi
+    given-names: Roman
+    email: malizdersky@gmail.com
+    affiliation: "Independent Researcher, Larochette, Luxembourg"
+    orcid: "https://orcid.org/0009-0007-7127-8658"

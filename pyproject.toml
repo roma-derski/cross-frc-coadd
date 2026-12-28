@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cross-frc-coadd"
+version = "0.1.0"
+description = "Blind PSF-free proper coaddition via leave-one-out Fourier cross-power"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+authors = [
+    { name = "Roman Malizderskyi", email = "malizdersky@gmail.com" },
+]
+keywords = [
+    "astronomy",
+    "astrophotography",
+    "coaddition",
+    "fourier-ring-correlation",
+    "image-processing",
+    "optical-transfer-function",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+fits = ["astropy>=5.3"]
+plot = ["matplotlib>=3.7"]
+dev = ["pytest>=7.0", "astropy>=5.3", "matplotlib>=3.7"]
+
+[project.scripts]
+cross-frc-coadd = "cross_frc_coadd.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/roma-derski/cross-frc-coadd"
+Repository = "https://github.com/roma-derski/cross-frc-coadd"
+Issues = "https://github.com/roma-derski/cross-frc-coadd/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

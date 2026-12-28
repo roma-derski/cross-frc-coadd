@@ -4,6 +4,14 @@ type: software
 title: "cross-frc-coadd: Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power"
 version: "0.1.1"
 date-released: "2026-12-28"
+doi: "10.5281/zenodo.25722882"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25722882"
+    description: "Zenodo archive for v0.1.1"
+  - type: doi
+    value: "10.5281/zenodo.25722881"
+    description: "Zenodo concept DOI (resolves to latest version)"
 license: MIT
 repository-code: "https://github.com/roma-derski/cross-frc-coadd"
 url: "https://github.com/roma-derski/cross-frc-coadd"

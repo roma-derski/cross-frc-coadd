@@ -1,5 +1,7 @@
 # cross-frc-coadd
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25722882.svg)](https://doi.org/10.5281/zenodo.25722882)
+
 `cross-frc-coadd` implements **Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power** for registered astronomical exposures. It accompanies the *Research Notes of the AAS* (*RNAAS*) manuscript in [`paper/ms_rnaas.tex`](paper/ms_rnaas.tex).
 
 ## Overview
@@ -82,14 +84,14 @@ The repository includes the standalone 5-regime synthetic ground-truth benchmark
 | Real sky: M33 `1×` per-frame (`53/53`, 2D) | `CPS_8" = 1.556×`, `FRC_0.143 = 6.58″` (`-31.6%`) | LF/HF noise `+0.1% / +2.8%` vs. FBA `+45.3%` HF |
 | Real sky: M31 steady null control (`96/96`) | LF `0.0%`, HF `-1.6%` | FBA inflates HF noise by `+22.6%` |
 
-## Archiving a release on GitHub and Zenodo
+## Citation and Zenodo archive
 
-To mint a permanent Zenodo DOI before *RNAAS* submission:
+Archived releases are preserved permanently on Zenodo:
 
-1. Create the public GitHub repository `https://github.com/roma-derski/cross-frc-coadd` and push this folder (`git init -b main && git add . && git commit -m "Initial v0.1.0 release" && git push -u origin main`).
-2. Sign in to [Zenodo](https://zenodo.org) with your GitHub account, enable archiving for `roma-derski/cross-frc-coadd` under **GitHub** settings, and optionally link your ORCID iD in both Zenodo and `CITATION.cff`.
-3. Create a GitHub release (for example, `v0.1.1`). Zenodo reads `CITATION.cff` and `LICENSE` automatically and mints a permanent DOI.
-4. Add the minted Zenodo DOI to `CITATION.cff` and `paper/ms_rnaas.tex` (for example, inside `\software{...}`).
+- **v0.1.1 (RNAAS release):** [`10.5281/zenodo.25722882`](https://doi.org/10.5281/zenodo.25722882)
+- **All versions (concept DOI):** [`10.5281/zenodo.25722881`](https://doi.org/10.5281/zenodo.25722881)
+
+See [`CITATION.cff`](CITATION.cff) for structured citation metadata (author ORCID [`0009-0007-7127-8658`](https://orcid.org/0009-0007-7127-8658)).
 
 ## License
 

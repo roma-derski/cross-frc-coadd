@@ -6,15 +6,16 @@
 \shorttitle{Blind Cross-Power Proper Coaddition}
 \shortauthors{Malizderskyi}
 
-\correspondingauthor{Roman Malizderskyi}
-\email{malizdersky@gmail.com}
-
 \begin{document}
 
 \title{Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power}
 
+\correspondingauthor{Roman Malizderskyi}
+\email{malizdersky@gmail.com}
+
 \author[0009-0007-7127-8658]{Roman Malizderskyi}
 \affiliation{Independent Researcher, Larochette, Luxembourg}
+\nocite{Zackay2017a}
 
 \begin{abstract}
 Proper coaddition \citep{Zackay2017b} maximizes signal-to-noise ratio (SNR) across spatial frequencies while preserving white background noise, but requires accurate per-frame point-spread functions (PSFs) and zero points. These fail when stars are absent, guiding trails are directional, or seeing correlates with extinction. I present a blind, non-parametric proper coaddition method estimating each frame's frequency- and azimuth-dependent transfer weight from leave-one-out Fourier cross-power, paired with a dither-invariant $2\times2$-blocked temporal-residual noise estimator. Unlike Fourier Burst Accumulation, cross-power carries zero additive noise-power bias. In ground-truth simulations, it retains $99.1\%$--$99.9\%$ of the 2D Oracle across a $12\times$ noise sweep ($100.0\%$ at baseline), $97.4\%$ on 1D guiding trails with six wedges, and $99.5\%$ on starless nebulae, while outperforming equal and star-FWHM coaddition on real M33 and M31 split-half data.
@@ -48,6 +49,7 @@ On resampled or debayered frames, $3\times3$ Laplacians probe Nyquist frequencie
 \end{equation}
 where any common factor $c(\mathbf{k}) > 0$ cancels up to $1/c(\mathbf{0}) = \operatorname{median}(T_i)$, guaranteeing white noise ($\operatorname{Var}(\widehat{C}) = D(\mathbf{0})^{-1}$) and median-frame photometry.
 
+\clearpage
 \section{Validation and Discussion}
 
 I benchmark blind Cross-FRC against equal, inverse-variance, scalar PSF-SNR, FBA ($|F_i|^2$), FWHM-only \citet{Zackay2017b}, and the exact 2D Oracle on $384\times384$ ($N=40$) simulations and real split-half data (Figure~\ref{fig:results}).
@@ -61,9 +63,9 @@ I benchmark blind Cross-FRC against equal, inverse-variance, scalar PSF-SNR, FBA
 
 Under mixed seeing ($2.0$--$4.6\,$px) and extinction ($T=0.50$, $2.1\times$ noise), Cross-FRC 1D matches Oracle fine-band SNR ($2.643$ vs.\ $2.643$; $+43.3\%$ over equal $1.844$; DC flux $0.9994$), while FWHM-only incurs $+10.7\%$ flux bias. Across $0.5\times$--$6\times$ noise (Figure~\ref{fig:results}a), Cross-FRC 1D holds $99.1\%$--$99.9\%$ of Oracle (2D: $97.3\%$--$99.9\%$) while FBA falls to $28.2\%$ ($3.8\times$ high-frequency noise vs.\ equal). On 1D trails (Figure~\ref{fig:results}b), 6-wedge Cross-FRC 2D reaches $97.4\%$ of Oracle ($2.586$ vs.\ $2.655$), gaining $+3.9\%$ fine SNR ($97.4\%$ vs.\ $93.8\%$) and $+9.0\%$ fine modulation transfer over radial. On the starless nebula (Figure~\ref{fig:results}c), Cross-FRC hits $99.5\%$ of Oracle ($+49.8\%$ vs.\ equal, $+33.3\%$ vs.\ inverse-variance; full-wavelength Truth-FRC $0.5$ scale ${\rm Res}_{0.5}: 3.37 \to 2.78\,$px). At $N=4$ nights, finite-$N$ debiasing achieves $92.6\%$ of Oracle ($+25.3\%$ vs.\ equal).
 
-For real-sky validation, I split two 135\,mm $f/2$ Bayer sessions into disjoint halves (zero cross-half leakage): multi-focus, variable-altitude M33 ($53/53$ frames; $2.98\arcsec\,\mathrm{px}^{-1}$ $2\times$ color-filter-array [CFA] drizzle quartiles, \citealt{Fruchter2002}, and $5.96\arcsec\,\mathrm{px}^{-1}$ $1\times$ Lanczos-4 frames) and steady M31 ($96/96$ frames, $2\times$ quartiles, null control). Baselines use diffuse-gain-normalized inputs; Cross-FRC runs unnormalized and star-free. I report split-half diffuse FRC half-wavelength scales (${\rm FRC}_{0.50}$, ${\rm FRC}_{0.143}$) and unbiased cross-power ratios vs.\ equal (${\rm CPS}_{\lambda}$). On M33 $2\times$ quartiles (Figure~\ref{fig:results}d), circular-Gaussian OTFs from green-star FWHM mis-model chromatic, non-Gaussian focus-group transfer across changing focus and altitude, degrading ${\rm FRC}_{0.50}$ ($9.18\arcsec \to 9.78\arcsec$) and ${\rm CPS}_{6\arcsec}$ ($0.375\times$); FBA inflates high-frequency noise $+24.3\%$ with a $12\arcsec$ FRC dip. Cross-FRC 1D lifts ${\rm CPS}_{6\arcsec}$ to $1.217\times$ ($3.25\times$ vs.\ FWHM-only) and tightens ${\rm FRC}_{0.50}$ to $8.94\arcsec$ (${\rm FRC}_{0.143}=5.82\arcsec$ vs.\ $7.29\arcsec$ FWHM-only, $5.91\arcsec$ equal); 2D reaches ${\rm CPS}_{8\arcsec}=1.118\times$. On M33 $1\times$ frames, Cross-FRC 2D lifts ${\rm CPS}_{8\arcsec}$ to $1.556\times$, tightens ${\rm FRC}_{0.143}$ by $31.6\%$ ($9.62\arcsec \to 6.58\arcsec$), and holds low-/high-frequency noise to $+0.1\%/+2.8\%$ (FBA $+45.3\%$ high-frequency). On M31, Cross-FRC stays neutral ($0.0\%$ low-, $-1.6\%$ high-frequency noise), while FBA raises high-frequency noise $+22.6\%$.
+For real-sky validation, I split two 135\,mm $f/2$ Bayer sessions into disjoint halves (zero cross-half leakage): multi-focus, variable-altitude M33 ($53/53$ frames; $2.98\arcsec\,\mathrm{px}^{-1}$ $2\times$ color-filter-array [CFA] drizzle quartiles, \citealt{Fruchter2002}, and $5.96\arcsec\,\mathrm{px}^{-1}$ $1\times$ Lanczos-4 frames) and steady M31 ($96/96$ frames, $2\times$ quartiles, null control). Baselines use diffuse-gain-normalized inputs; Cross-FRC runs unnormalized and star-free. I report split-half diffuse FRC half-wavelength scales (${\rm FRC}_{0.50}$, ${\rm FRC}_{0.143}$) and unbiased cross-power ratios vs.\ equal (${\rm CPS}_{\lambda}$). On M33 $2\times$ quartiles (Figure~\ref{fig:results}d), circular-Gaussian OTFs from green-star FWHM mis-model chromatic, non-Gaussian focus-group transfer across changing focus and altitude, degrading ${\rm FRC}_{0.50}$ ($9.18\arcsec \to 9.78\arcsec$) and ${\rm CPS}_{6\arcsec}$ ($0.375\times$); FBA inflates high-frequency noise $+24.3\%$ with a $12\arcsec$ FRC dip. Cross-FRC 1D lifts ${\rm CPS}_{6\arcsec}$ to $1.217\times$ ($3.25\times$ vs.\ FWHM-only) and tightens ${\rm FRC}_{0.50}$ to $8.94\arcsec$ (${\rm FRC}_{0.143}=5.82\arcsec$ vs.\ $7.29\arcsec$ FWHM-only, $5.91\arcsec$ equal); 2D reaches ${\rm CPS}_{8\arcsec}=1.118\times$. On M33 $1\times$ frames, Cross-FRC 2D lifts ${\rm CPS}_{8\arcsec}$ to $1.556\times$, tightens ${\rm FRC}_{0.143}$ by $31.6\%$ ($9.62\arcsec \to 6.58\arcsec$), and holds low-/high-frequency noise to $+0.1\%/{+}2.8\%$ (FBA $+45.3\%$ high-frequency). On M31, Cross-FRC stays neutral ($0.0\%$ low-, $-1.6\%$ high-frequency noise), while FBA raises high-frequency noise $+22.6\%$.
 
-Because the estimator assumes spatially uniform OTF ratios and real weights per patch, wide fields with strong curvature require isoplanatic tiling; asymmetric phase errors (coma or residual shifts) are not corrected, though $\operatorname{Re}\langle F_i F_{{\rm ref},-i}^*\rangle$ attenuates phase-inconsistent frames. Code and benchmarks: \url{https://github.com/roma-derski/cross-frc-coadd} and Zenodo (\dataset[doi:10.5281/zenodo.25722882]{https://doi.org/10.5281/zenodo.25722882}).
+Assuming spatially uniform OTF ratios and real weights per patch, wide curved fields need isoplanatic tiling; asymmetric phase errors (coma, residual shifts) remain uncorrected, though $\operatorname{Re}\langle F_i F_{{\rm ref},-i}^*\rangle$ attenuates phase-inconsistent frames. Requiring neither point sources nor PSF models, the estimator transfers directly to cryo-EM movies, low-SNR fluorescence microscopy, multi-pass remote sensing, and low-light burst photography. Code and benchmarks: \url{https://github.com/roma-derski/cross-frc-coadd} and Zenodo\dataset[doi:10.5281/zenodo.25722882]{https://doi.org/10.5281/zenodo.25722882}.
 
 \software{NumPy, SciPy, Astropy, cross-frc-coadd}
 

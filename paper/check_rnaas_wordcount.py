@@ -13,8 +13,8 @@ PAPER_DIR = Path(__file__).resolve().parent
 
 def strip_latex(tex: str) -> str:
     t = re.sub(r"(?<!\\)%.*", "", tex)
-    t = re.sub(r"\\cite[pt]?\[[^\]]*\]\{([^}]+)\}", lambda m: " " + " ".join(["Author (2017)"] * (m.group(1).count(",") + 1)) + " ", t)
-    t = re.sub(r"\\cite[pt]?\{([^}]+)\}", lambda m: " " + " ".join(["Author (2017)"] * (m.group(1).count(",") + 1)) + " ", t)
+    t = re.sub(r"\\cite(?:alp|alt|author|year|[pt])?\[[^\]]*\]\{([^}]+)\}", lambda m: " " + " ".join(["Author (2017)"] * (m.group(1).count(",") + 1)) + " ", t)
+    t = re.sub(r"\\cite(?:alp|alt|author|year|[pt])?\{([^}]+)\}", lambda m: " " + " ".join(["Author (2017)"] * (m.group(1).count(",") + 1)) + " ", t)
     t = re.sub(r"\\begin\{[^}]+\}(\[[^\]]*\])?", " ", t)
     t = re.sub(r"\\end\{[^}]+\}", " ", t)
     t = re.sub(

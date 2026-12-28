@@ -88,7 +88,7 @@ To mint a permanent Zenodo DOI before *RNAAS* submission:
 
 1. Create the public GitHub repository `https://github.com/roma-derski/cross-frc-coadd` and push this folder (`git init -b main && git add . && git commit -m "Initial v0.1.0 release" && git push -u origin main`).
 2. Sign in to [Zenodo](https://zenodo.org) with your GitHub account, enable archiving for `roma-derski/cross-frc-coadd` under **GitHub** settings, and optionally link your ORCID iD in both Zenodo and `CITATION.cff`.
-3. Create GitHub release `v0.1.0` (tag `v0.1.0`). Zenodo reads `.zenodo.json` and `CITATION.cff` automatically and mints a permanent DOI.
+3. Create a GitHub release (for example, `v0.1.1`). Zenodo reads `CITATION.cff` and `LICENSE` automatically and mints a permanent DOI.
 4. Add the minted Zenodo DOI to `CITATION.cff` and `paper/ms_rnaas.tex` (for example, inside `\software{...}`).
 
 ## License

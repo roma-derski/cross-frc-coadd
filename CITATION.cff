@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software in astronomical data reduction or research, please cite it using the metadata below."
 type: software
 title: "cross-frc-coadd: Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power"
-version: 0.1.0
+version: "0.1.1"
 date-released: "2026-12-28"
 license: MIT
 repository-code: "https://github.com/roma-derski/cross-frc-coadd"

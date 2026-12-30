@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
-from scipy.fft import rfft2
+from scipy.fft import next_fast_len, rfft2
 from scipy.ndimage import gaussian_filter
 
 from .core import cross_frc_proper_coadd_2d
@@ -465,6 +465,15 @@ def _make_1d_cosine_weights(
     return w
 
 
+def _resolve_tile_size(tile_size: Union[int, str], height: int, width: int) -> int:
+    """Resolve `tile_size` (`"auto"` -> `0` for `<= 1024 px`, `1024` for larger frames)."""
+    if isinstance(tile_size, str):
+        if tile_size.lower() != "auto":
+            raise ValueError(f"tile_size must be an int or 'auto', got {tile_size!r}")
+        return 0 if max(height, width) <= 1024 else 1024
+    return int(tile_size)
+
+
 def _read_guarded_tile(
     src: _FrameSource,
     ch: int,
@@ -476,19 +485,41 @@ def _read_guarded_tile(
     bg_coeffs: np.ndarray,
     bg_order: int,
     mask_zero_borders: bool,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Read `(N, (y1-y0)+2g, (x1-x0)+2g)` sky-subtracted tile + valid mask with reflect edge padding."""
+) -> Tuple[np.ndarray, np.ndarray, int, int]:
+    """Read sky-subtracted tile + valid mask snapped to `next_fast_len` for fast FFTs.
+
+    Returns `(sub, vm, off_y, off_x)` where `[off_y : off_y + (y1 - y0), off_x : off_x + (x1 - x0)]`
+    recovers the exact inner tile `[y0:y1, x0:x1]`.
+    """
     H, W = src.height, src.width
     nf = src.n_frames
-    ry0 = max(0, y0 - guard_px)
-    ry1 = min(H, y1 + guard_px)
-    rx0 = max(0, x0 - guard_px)
-    rx1 = min(W, x1 + guard_px)
+    core_h = y1 - y0
+    core_w = x1 - x0
 
-    pad_top = ry0 - (y0 - guard_px)
-    pad_bot = (y1 + guard_px) - ry1
-    pad_left = rx0 - (x0 - guard_px)
-    pad_right = (x1 + guard_px) - rx1
+    # Snap total padded dimensions up to even next_fast_len to avoid large prime factors in rfft2
+    min_h = core_h + 2 * guard_px
+    min_w = core_w + 2 * guard_px
+    tgt_h = int(next_fast_len(min_h, real=True))
+    tgt_w = int(next_fast_len(min_w, real=True))
+    if tgt_h % 2 == 1:
+        tgt_h = int(next_fast_len(tgt_h + 1, real=True))
+    if tgt_w % 2 == 1:
+        tgt_w = int(next_fast_len(tgt_w + 1, real=True))
+
+    g_top = (tgt_h - core_h) // 2
+    g_bot = tgt_h - core_h - g_top
+    g_left = (tgt_w - core_w) // 2
+    g_right = tgt_w - core_w - g_left
+
+    ry0 = max(0, y0 - g_top)
+    ry1 = min(H, y1 + g_bot)
+    rx0 = max(0, x0 - g_left)
+    rx1 = min(W, x1 + g_right)
+
+    pad_top = ry0 - (y0 - g_top)
+    pad_bot = (y1 + g_bot) - ry1
+    pad_left = rx0 - (x0 - g_left)
+    pad_right = (x1 + g_right) - rx1
 
     raw = src.read_slice(ch, ry0, ry1, rx0, rx1)
     vm = _detect_tile_valid_mask(raw, ry0, ry1, rx0, rx1, H, W, mask_zero_borders)
@@ -503,7 +534,7 @@ def _read_guarded_tile(
         sub = np.pad(sub, pad_spec, mode="reflect")
         vm = np.pad(vm, pad_spec, mode="reflect")
 
-    return sub, vm
+    return sub, vm, g_top, g_left
 
 
 def _coadd_channel_tiled(
@@ -553,7 +584,7 @@ def _coadd_channel_tiled(
         for xi, (x0, x1) in enumerate(x_tiles):
             wx = _make_1d_cosine_weights(x_tiles, xi, eff_overlap) if blend_mode == "cosine" else np.ones(x1 - x0)
 
-            tile_sub, tile_vm = _read_guarded_tile(
+            tile_sub, tile_vm, off_y, off_x = _read_guarded_tile(
                 src,
                 ch,
                 y0,
@@ -587,10 +618,7 @@ def _coadd_channel_tiled(
             rejected_fracs.append(float(t_info["rejected_frac"]))
             uncovered_total += int(t_info["uncovered_px"])
 
-            if guard_px > 0:
-                core = tile_coadd[guard_px : guard_px + (y1 - y0), guard_px : guard_px + (x1 - x0)]
-            else:
-                core = tile_coadd
+            core = tile_coadd[off_y : off_y + (y1 - y0), off_x : off_x + (x1 - x0)]
 
             if blend_mode == "hard":
                 out_num[y0:y1, x0:x1] = core
@@ -675,7 +703,7 @@ def cross_frc_proper_coadd_tiled(
 
 def cross_frc_proper_coadd_files(
     paths: Sequence[Union[str, Path]],
-    tile_size: int = 1024,
+    tile_size: Union[int, str] = "auto",
     overlap: int = 128,
     guard_px: int = 48,
     blend_mode: str = "cosine",
@@ -692,11 +720,13 @@ def cross_frc_proper_coadd_files(
     """Stream aligned FITS or `.npy` files directly from disk via isoplanatic tiling.
 
     Returns `(coadd, info, fits_header)` without loading the full `(N, C, H, W)` cube
-    into RAM. Set `tile_size <= 0` to run monolithic coaddition after loading into RAM.
+    into RAM. `tile_size="auto"` (default) runs monolithic for frames `<= 1024 px` and
+    switches automatically to `1024 px` isoplanatic tiling for larger sensors.
     """
     with _FrameSource(paths) as src:
         header = src.header
-        if tile_size <= 0:
+        resolved_tile = _resolve_tile_size(tile_size, src.height, src.width)
+        if resolved_tile <= 0:
             # Monolithic fallback reading each channel once
             t0 = time.perf_counter()
             if not src.is_multichannel:
@@ -745,7 +775,7 @@ def cross_frc_proper_coadd_files(
 
         coadd, info = _run_source_tiled(
             src,
-            tile_size=tile_size,
+            tile_size=resolved_tile,
             overlap=overlap,
             guard_px=guard_px,
             blend_mode=blend_mode,

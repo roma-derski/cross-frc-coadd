@@ -315,13 +315,14 @@ def cross_frc_proper_coadd_2d(
     f_real_dt = np.float32 if use_fp32 else np.float64
     f_cplx_dt = np.complex64 if use_fp32 else np.complex128
 
-    F_raw = np.empty((nf, H, W // 2 + 1), dtype=f_cplx_dt)
-    F_win = np.empty((nf, H, W // 2 + 1), dtype=f_cplx_dt)
+    fr_arr = frames.astype(f_real_dt, copy=False)
+    F_raw = rfft2(fr_arr, axes=(-2, -1), workers=-1).astype(f_cplx_dt, copy=False)
     win = np.outer(np.hanning(H), np.hanning(W)).astype(f_real_dt)
+    F_win = np.empty_like(F_raw)
     for i in range(nf):
-        fr_i = frames[i].astype(f_real_dt, copy=False)
-        F_raw[i] = rfft2(fr_i)
-        F_win[i] = rfft2((fr_i - f_real_dt(np.mean(fr_i))) * win)
+        fr_i = fr_arr[i]
+        F_win[i] = rfft2((fr_i - f_real_dt(np.mean(fr_i))) * win, workers=-1)
+    del fr_arr
     if not auto_sig:
         del frames, vmask, keep_mask
 
@@ -470,7 +471,7 @@ def cross_frc_proper_coadd_2d(
         num += wi * F_raw[i]
         D_k += wi * qi
     D_0 = float(D_k[0, 0])
-    coadd = irfft2(num / np.sqrt(np.maximum(D_k * D_0, 1e-30)), s=(H, W)) + ref_bg
+    coadd = irfft2(num / np.sqrt(np.maximum(D_k * D_0, 1e-30)), s=(H, W), workers=-1) + ref_bg
 
     info: Dict[str, Any] = {
         "method": "cross_frc_proper_coadd",
@@ -518,26 +519,34 @@ def cross_frc_proper_coadd(
     reject_grad_scale: float = 0.5,
     valid_mask: Optional[np.ndarray] = None,
     mask_zero_borders: bool = True,
-    tile_size: int = 0,
+    tile_size: int | str = 0,
     overlap: int = 128,
     guard_px: int = 48,
     blend_mode: str = "cosine",
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Run blind Leave-One-Out Cross-Power Proper Coaddition on `(N, H, W)` or `(N, C, H, W)` stacks.
 
-    Set `tile_size > 0` (for example, `tile_size=1024`) to enable isoplanatic tiled
-    coaddition for wide fields with spatially varying PSF ratios or large sensors.
+    Set `tile_size > 0` (for example, `tile_size=1024`) or `tile_size="auto"` (`0` for
+    `max(H, W) <= 1024`, `1024` for larger frames) to enable isoplanatic tiled coaddition.
     """
     arr = np.asarray(cube, dtype=np.float32)
     if arr.ndim not in (3, 4):
         raise ValueError(f"Expected (N, H, W) or (N, C, H, W), got {arr.shape}")
 
-    if tile_size > 0:
+    H_in, W_in = arr.shape[-2], arr.shape[-1]
+    if isinstance(tile_size, str):
+        if tile_size.lower() != "auto":
+            raise ValueError(f"tile_size must be an int or 'auto', got {tile_size!r}")
+        resolved_tile = 0 if max(H_in, W_in) <= 1024 else 1024
+    else:
+        resolved_tile = int(tile_size)
+
+    if resolved_tile > 0:
         from .tiling import cross_frc_proper_coadd_tiled
 
         return cross_frc_proper_coadd_tiled(
             arr,
-            tile_size=tile_size,
+            tile_size=resolved_tile,
             overlap=overlap,
             guard_px=guard_px,
             blend_mode=blend_mode,

@@ -77,9 +77,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--tile-size",
-        type=int,
-        default=0,
-        help="Isoplanatic tile core size in pixels (0 = monolithic [default]; 1024 recommended for >= 4K sensors).",
+        type=str,
+        default="auto",
+        help="Isoplanatic tile core size in pixels ('auto' [default: monolithic <=1024 px, 1024 px above], 0 = monolithic, or integer >= 512).",
     )
     parser.add_argument(
         "--overlap",
@@ -110,9 +110,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    tile_arg = "auto" if args.tile_size.lower() == "auto" else int(args.tile_size)
     coadd, info, header = cross_frc_proper_coadd_files(
         args.inputs,
-        tile_size=args.tile_size,
+        tile_size=tile_arg,
         overlap=args.overlap,
         guard_px=args.guard_px,
         blend_mode=args.blend_mode,

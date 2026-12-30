@@ -177,6 +177,11 @@ def test_tiled_cosine_and_hard_parity_and_rgb() -> None:
     assert rgb_out.shape == (3, H, W)
     assert rgb_info["n_channels"] == 3
 
+    # tile_size="auto" stays monolithic on <= 1024 px inputs
+    auto_out, auto_info = cross_frc_proper_coadd(frames, tile_size="auto")
+    assert auto_out.shape == (H, W)
+    assert auto_info["method"] == "cross_frc_proper_coadd"
+
 
 def test_streaming_fits_files_and_cli_tiled() -> None:
     from astropy.io import fits

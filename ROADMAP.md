@@ -38,12 +38,12 @@ This roadmap tracks post-*RNAAS* development toward a full peer-reviewed methods
    - Added PyPI Trusted Publishing workflow (`.github/workflows/publish.yml`) and package build/twine checks in `.github/workflows/ci.yml`.
    - Added Siril 1.4+ Python script (`integrations/siril/cross_frc_coadd_siril.py` + `README.md`) and two-stage example chaining `m25-biharmonic-stack` into `cross-frc-coadd` (`examples/two_stage_biharmonic_cross_frc.py`).
 
-## Phase 4 (`v1.0.0`) — Full peer-reviewed publication
+## Phase 4 (`v1.0.0`) — Draft complete on `feat/phase4-pasp-manuscript`
 
-- **Flagship paper (*PASP* or *Astronomy & Computing*):** Structure around the four empirical pillars validated across Phases 1–3:
-  1. Leave-one-out cross-power proper coaddition + finite-$N$ debiasing + dither-invariant noise estimation.
-  2. Isoplanatic raised-cosine tiling with global photometric/noise anchors and quantitative tile-size bounds.
-  3. Seeing-aware gradient + flux-conservation pre-FFT outlier rejection (highlighting why standard pixel sigma-clipping fails on variable-seeing proper coaddition).
-  4. Complex cross-power sub-pixel phase alignment, odd-phase coma diagnostics, and public ZTF/DECam + cross-domain benchmarks.
-- **Optional fast track:** Submit `v0.4.0` / `v1.0.0` to **JOSS** (*Journal of Open Source Software*) once PyPI packaging, docs, and public benchmarks are complete.
-- **Zenodo continuity:** Tag `v1.0.0` under the existing concept DOI `10.5281/zenodo.25722881` and update `CITATION.cff` with the published paper citation.
+- **Flagship paper (*PASP*):** Full 11-page two-column AASTeX631 manuscript drafted and compiled ([`paper_pasp/ms_pasp.tex`](paper_pasp/ms_pasp.tex), [`paper_pasp/ms_pasp.pdf`](paper_pasp/ms_pasp.pdf), 17 verified references in [`paper_pasp/references.bib`](paper_pasp/references.bib)) with four 300 DPI publication figures generated reproducibly by [`benchmarks/build_pasp_figures.py`](benchmarks/build_pasp_figures.py):
+  1. Leave-one-out cross-power proper coaddition + finite-$N$ debiasing + dither-invariant noise estimation (`fig1_core_synthetic_oracle`).
+  2. Isoplanatic raised-cosine tiling with global photometric/noise anchors + complex cross-power shift/coma alignment + $N$-invariant auto-anisotropy (`fig2_tiling_and_phase_ablations`).
+  3. Public NASA/IPAC ZTF M51 archival benchmark (`40` epochs, `20/20` halves) + seeing-aware vs. naive outlier rejection + wide-field M33/M31 (`fig3_real_sky_ztf_and_m33_m31`).
+  4. Cross-domain Allen Institute confocal fluorescence microscopy validation (`cells3d.tif`, `fig4_cross_domain_microscopy`).
+- **Companion JOSS paper draft:** Ready-to-submit *Journal of Open Source Software* manuscript in [`paper_joss/paper.md`](paper_joss/paper.md) and [`paper_joss/paper.bib`](paper_joss/paper.bib).
+- **Release checklist (after *RNAAS* submission and manuscript review):** Merge `develop` + `feat/phase4-pasp-manuscript` to `main`, tag `v1.0.0` (triggers PyPI Trusted Publishing and Zenodo archival under concept DOI `10.5281/zenodo.25722881`), and update `CITATION.cff` with the published paper citation.

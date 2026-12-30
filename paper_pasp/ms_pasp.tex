@@ -1,0 +1,321 @@
+\documentclass[twocolumn]{aastex631}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+
+\shorttitle{Blind PSF-Free Proper Coaddition via Cross-Power}
+\shortauthors{Malizderskyi}
+
+\begin{document}
+
+\title{Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power: Isoplanatic Tiling, Seeing-Aware Rejection, Complex Phase Alignment, and Multi-Domain Validation}
+
+\author[0009-0007-7127-8658]{Roman Malizderskyi}
+\affiliation{Independent Researcher, Larochette, Luxembourg}
+\correspondingauthor{Roman Malizderskyi}
+\email{malizdersky@gmail.com}
+
+\begin{abstract}
+Optimal background-limited image coaddition weights each exposure's Fourier transform by $T_i P_i^*(\mathbf{k})/\sigma_i^2$ and normalizes to preserve white background noise, but standard implementations require isolated stars to measure per-frame zero points $T_i$ and point-spread functions (PSFs) $P_i$. I present the full algorithmic framework, production extensions, and multi-instrument validation of \texttt{cross-frc-coadd}, a blind, non-parametric Fourier proper coaddition method based on leave-one-out Fourier cross-power. By cross-correlating each exposure against the weighted sum of the remaining $N-1$ frames with exact finite-$N$ shrinkage debiasing ($N \ge 3$) and a dither-phase-invariant $2\times2$-blocked temporal-residual noise estimator, the method eliminates the additive noise-power bias of Fourier Burst Accumulation (FBA) without extracting a single star. To operate on wide-field sensors and survey archives, I introduce four empirically validated extensions: (1) two-pass streaming isoplanatic tiling with global photometric anchors and partition-of-unity raised-cosine ($w_A+w_B=1$) blending ($2.0\times$--$2.2\times$ cleaner seams than hard tiling and $+34.0\%$ defocused-corner signal-to-noise ratio [SNR]); (2) seeing-aware gradient- and flux-conservation-protected pre-FFT outlier rejection that removes trails and cosmic rays while avoiding the severe star-core clipping induced by standard pixel sigma-clipping under variable seeing; (3) complex cross-power sub-pixel shift alignment ($0.020\,\mathrm{px}$ RMS error), Zernike-orthogonalized cubic odd-phase (coma and trefoil) conjugation with smooth dead-zones, and an $N$-invariant automatic anisotropy gate ($n_{\mathrm{ang}} \in \{1,6\}$); and (4) automated diagnostic quality-assurance reporting. Across controlled synthetic regimes, \texttt{cross-frc-coadd} reaches $92.6\%$--$100.7\%$ of the exact 2D Oracle Zackay \& Ofek SNR, lifts $\pm 1.1\,\mathrm{px}$ jitter from $51.7\%$ to $94.6\%$, and lifts comatic PSFs from $81.6\%$ to $95.4\%$ while staying at $100.0\%$ on high-noise symmetric null controls. On 40 public NASA/IPAC Zwicky Transient Facility (ZTF) \textit{zr}-band epochs of M51 ($1.40''$--$3.99''$ seeing, disjoint $20/20$ split halves), blind \texttt{cross-frc-coadd} outperforms ZTF's own \texttt{SEEING}+\texttt{MAGZP} header-guided Zackay \& Ofek coadd ($\mathrm{CPS}_{2.5''}=1.248\times$ vs.\ $1.148\times$, star $W_{50}=2.55''$ vs.\ $2.68''$, sky noise $-40.8\%/-41.2\%$) while recovering zero points ($\rho=0.865$) and seeing ($\rho=0.841$) blindly. On wide-field multi-focus M33 ($53/53$), tiled adaptive coaddition reaches $\mathrm{CPS}_{6''}=1.260\times$ and $\mathrm{FRC}_{0.143}=5.81''$ ($1\times$ per-frame: $\mathrm{CPS}_{8''}=1.568\times$, $9.62''\to6.58''$) while holding neutral on steady M31 ($96/96$). Finally, on open Allen Institute confocal fluorescence microscopy data (\texttt{cells3d}), blind Cross-FRC achieves $3.46\times$ equal ($2.09\times$ FBA) fine-band SNR under real optical $Z$-defocus and $2.48\times$ equal ($1.52\times$ FBA) under 1D stage vibration and drift.
+\end{abstract}
+
+\keywords{Astronomical techniques (1684) --- Astronomy image processing (2306) --- Coaddition (2306) --- Atmospheric effects (113) --- Open source software (1866)}
+
+\section{Introduction}\label{sec:intro}
+
+Deep astronomical imaging relies on combining registered multi-epoch exposures acquired under heterogeneous seeing, atmospheric transparency, tracking stability, sky brightness, and optical focus \citep{Fruchter2002,Bertin2002,Rowe2011,Annis2014}. Simple unweighted averaging or scalar inverse-variance weighting compromises spatial resolution whenever sharp, high-contrast frames are diluted by blurred or clouded exposures, whereas scalar FWHM-based frame selection discards valuable low-spatial-frequency photon depth from softer frames.
+
+\citet{Zackay2017a,Zackay2017b} established the exact matched-filter solution in the background-noise-dominated limit: combining Fourier transforms $\tilde{I}_i(\mathbf{k})$ with frequency-dependent weights proportional to $T_i P_i^*(\mathbf{k})/\sigma_i^2$ and normalizing by $\sqrt{\sum_j T_j^2 |P_j(\mathbf{k})|^2 / \sigma_j^2}$ produces a sufficient-statistic ``proper coadd'' that simultaneously maximizes signal-to-noise ratio (SNR) at every spatial frequency and preserves uncorrelated white background noise. In practice, however, computing the Zackay \& Ofek weights requires accurate per-frame estimates of the flux zero point $T_i$, background variance $\sigma_i^2$, and two-dimensional (2D) optical transfer function (OTF) $P_i(\mathbf{k})$. Parametric PSF models fitted to bright, isolated stars fail or bias photometry in starless emission nebulae, crowded galaxy cores, heavily saturated fields, narrowband exposures with faint field stars, or wide-field optical systems exhibiting spatially varying field curvature, asymmetric coma, and transient 1D guiding trails.
+
+A well-known star-free alternative from computational photography is Fourier Burst Accumulation \citep[FBA;][]{Delbracio2015}, which weights each exposure's spectrum by a smoothed power of its own Fourier magnitude, $|\tilde{I}_i(\mathbf{k})|^p$. Because the expectation of a single-frame auto-power spectrum contains an additive noise floor, $\mathbb{E}[|\tilde{I}_i(\mathbf{k})|^2] = T_i^2 |P_i(\mathbf{k})|^2 |S(\mathbf{k})|^2 + N_{\mathrm{pix}}\sigma_i^2$, FBA assigns disproportionate high-frequency weight to the \emph{noisiest} frames whenever SNR drops below unity, inflating background noise and degrading faint-source detectability. Conversely, in cryogenic electron microscopy and fluorescence microscopy, two-half Fourier Ring/Shell Correlation (FRC/FSC) and cross-spectrum exposure weighting \citep{Saxton1982,vanHeel2005,Grant2015,Koho2019} exploit the fact that zero-mean noise is uncorrelated across independent exposures and therefore vanishes in expectation inside cross-power products.
+
+Building on an initial brief report of the core leave-one-out estimator, this paper develops the complete mathematical, algorithmic, and software framework of \texttt{cross-frc-coadd} (\texttt{v0.4.0}) for real-world astronomical pipelines and cross-domain imaging. Specifically, I formulate and empirically validate four pillars required for production deployment:
+\begin{enumerate}
+  \item \textbf{Core leave-one-out cross-power estimation} with exact finite-$N$ debiasing ($N \ge 3$) and a dither-phase-invariant $2\times2$-blocked leave-one-out temporal-residual noise estimator (Section~\ref{sec:core}).
+  \item \textbf{Two-pass disk-streaming isoplanatic tiling} with global photometric/noise anchors and partition-of-unity raised-cosine ($w_A + w_B = 1$) blending that preserves white noise across tile overlaps while recovering spatially varying corner PSFs (Section~\ref{sec:tiling}).
+  \item \textbf{Seeing-aware outlier rejection}, demonstrating why standard pixel sigma-clipping severely damages sharp star cores in variable-seeing proper coaddition and presenting a local-contrast and flux-conservation screen that suppresses trails and cosmic rays cleanly (Section~\ref{sec:rejection}).
+  \item \textbf{Complex cross-power phase alignment and automatic anisotropy selection}, extending the real-OTF estimator to star-free sub-pixel shift registration, low-order Zernike cubic odd-phase (coma/trefoil) conjugation with smooth dead-zones, and an $N$-invariant directional anisotropy gate (Section~\ref{sec:phase}).
+\end{enumerate}
+
+Sections~\ref{sec:synth}, \ref{sec:realsky}, and \ref{sec:microscopy} validate the complete framework on controlled synthetic Oracle benchmarks, 40 public NASA/IPAC Zwicky Transient Facility \citep[ZTF;][]{Bellm2019,Masci2019} science epochs of M51, wide-field multi-focus M33 and steady M31 split-half stacks, and open Allen Institute confocal fluorescence microscopy data. Section~\ref{sec:software} summarizes the open-source implementation, diagnostic QA sheets, and practitioner integrations.
+
+\section{Core Leave-One-Out Cross-Power Method}\label{sec:core}
+
+\subsection{Image Formation and Proper Coaddition}
+
+Consider $N \ge 3$ background-subtracted, spatially registered exposures $I_i(\mathbf{x})$ ($i=1,\dots,N$) of an underlying true sky scene $S(\mathbf{x})$:
+\begin{equation}
+  I_i(\mathbf{x}) = T_i \,(P_i * S)(\mathbf{x}) + \varepsilon_i(\mathbf{x}),
+\end{equation}
+where $T_i > 0$ is the relative photometric throughput (transparency and exposure scaling), $P_i$ is the exposure-specific PSF with unit integral ($\tilde{P}_i(\mathbf{0}) = 1$), and $\varepsilon_i$ is independent zero-mean background noise with variance $\sigma_i^2$. Defining the effective transfer function $q_i(\mathbf{k}) \equiv T_i \tilde{P}_i(\mathbf{k})$, the background-limited proper coadd \citep{Zackay2017b} is
+\begin{align}
+  \tilde{R}(\mathbf{k}) &= \frac{\sum_{i=1}^{N} \bigl[q_i^*(\mathbf{k}) / \sigma_i^2\bigr] \,\tilde{I}_i(\mathbf{k})}{\sqrt{D(\mathbf{k}) \, D(\mathbf{0})}}, \nonumber \\
+  D(\mathbf{k}) &= \sum_{i=1}^{N} \frac{|q_i(\mathbf{k})|^2}{\sigma_i^2},
+  \label{eq:proper_coadd}
+\end{align}
+where the $\sqrt{D(\mathbf{k}) D(\mathbf{0})}$ normalization guarantees both white output noise (constant noise power across $\mathbf{k}$) and exact photometric zero-point conservation when the median frame throughput is anchored to unity.
+
+\subsection{Unbiased Leave-One-Out Cross-Power and Exact Finite-$N$ Debiasing}
+
+To estimate $q_i(\mathbf{k})$ without stars or parametric PSF assumptions, each exposure is apodized with a 2D Hann window to suppress non-periodic boundary ringing and transformed to $\tilde{I}_{i,w}(\mathbf{k})$. At iteration $t$, an inverse-variance weighted leave-one-out reference spectrum excludes frame $i$:
+\begin{equation}
+  \tilde{R}_{-i}(\mathbf{k}) = \frac{\sum_{j \neq i} w_j(\mathbf{k})\,\tilde{I}_{j,w}(\mathbf{k})}{\sum_{j \neq i} w_j(\mathbf{k})}, \qquad w_j(\mathbf{k}) = \frac{q_j^{(t)}(\mathbf{k})}{\sigma_j^2}.
+\end{equation}
+Because $\varepsilon_i$ is statistically independent of $\varepsilon_{j \neq i}$, the real cross-power averaged over a radial or directional Fourier bin $B$ is strictly free of additive noise-power bias:
+\begin{equation}
+  \mathbb{E}\!\left[\operatorname{Re}\!\left(\tilde{I}_{i,w}\,\tilde{R}_{-i}^*\right)\right]_B = q_i(B)\,q_{-i}(B)\,|S(B)|^2,
+  \label{eq:cross_power}
+\end{equation}
+where $q_{-i}(B) = \sum_{j\neq i} w_j q_j / \sum_{j\neq i} w_j$ is the effective transfer function of the leave-one-out reference.
+
+In large stacks ($N \gg 1$), $q_{-i}(B)$ is nearly constant across $i$, so the ratio of cross-power to the ensemble mean directly recovers relative transfer weights. For small stacks ($N = 3$--$10$ nights or seeing strata), however, excluding a uniquely sharp exposure reduces $q_{-i}(B)$ relative to the full stack, introducing an $O(1/N)$ downward shrinkage bias on the sharpest frame. Dividing each frame's bin-averaged cross-power by its exact leave-one-out reference transfer function $q_{-i}^{(t)}(B)$ removes this shrinkage identically:
+\begin{equation}
+  \hat{q}_i^{(t+1)}(B) \propto \frac{\max\!\bigl(\langle \operatorname{Re}(\tilde{I}_{i,w}\tilde{R}_{-i}^*) \rangle_B,\, 0\bigr)}{q_{-i}^{(t)}(B)}.
+  \label{eq:finite_n}
+\end{equation}
+Low spatial frequencies ($1.5 \le k_{\mathrm{pix}} \le \max(10, L/38)$) directly recover the relative photometric zero point $\hat{T}_i$ via leave-one-out regression of $\tilde{I}_{i,w}$ onto $\tilde{R}_{-i}$, anchored to $\mathrm{median}_i(\hat{T}_i)=1$. Above the signal-band cutoff where the median leave-one-out Cross-FRC falls below $\mathrm{frc}_{\mathrm{floor}}=0.03$, $\hat{q}_i(B)$ smoothly tapers toward its high-$k$ plateau with Gaussian radial smoothing ($\sigma_r = 1.4$ bins), preventing noise overfitting in empty Fourier modes. Three fixed-point iterations converge robustly across all tested regimes.
+
+\subsection{Dither-Phase-Invariant Noise Variance Estimator}
+
+Accurate inverse-variance weighting requires $\sigma_i^2$ free of interpolation artifacts. Single-frame spatial $3\times3$ Laplacian estimators suffer severe systematic bias on drizzled or sub-pixel-resampled images because sub-pixel shift phase modulates the pixel-to-pixel covariance of the resampled noise: on lanczos- or bilinear-shifted white-noise frames, single-frame Laplacians exhibit up to $5.1\times$ variance swings purely as a function of fractional dither phase.
+
+To eliminate dither-phase sensitivity, \texttt{cross-frc-coadd} first downsamples each frame by $2\times2$ block averaging (suppressing nearest-neighbor interpolation correlation), applies a mild spatial high-pass filter ($I_{\mathrm{hp}} = I_{2\times2} - G_{\sigma=1.5} * I_{2\times2}$), and selects the quietest $45\%$ of background blocks via the stack median high-pass amplitude. On those sky blocks, each exposure's leave-one-out temporal residual is formed against the throughput-scaled mean of the remaining $N-1$ exposures, $r_i = I_{\mathrm{hp},i} - (\hat{T}_i/\bar{T}_{-i})\bar{I}_{\mathrm{hp},-i}$, and measured via robust MAD variance $v_{\mathrm{res},i} = [1.4826\,\mathrm{MAD}(r_i)]^2$. Accounting analytically for the variance of the leave-one-out mean yields the coupled linear system
+\begin{equation}
+  v_{\mathrm{res},i} = \sigma_i^2 + a_i \sum_{j \neq i} \sigma_j^2, \qquad a_i = \left(\frac{\hat{T}_i}{(N-1)\bar{T}_{-i}}\right)^2,
+\end{equation}
+which admits an exact closed-form $O(N)$ inversion:
+\begin{equation}
+  S_v = \frac{\sum_i v_{\mathrm{res},i}/(1-a_i)}{1 + \sum_i a_i/(1-a_i)}, \qquad \hat{\sigma}_i^2 = \frac{v_{\mathrm{res},i} - a_i S_v}{1 - a_i}.
+  \label{eq:noise_inv}
+\end{equation}
+This closed-form inversion remains accurate down to $N=3$ frames with up to $10\times$ per-frame variance disparity while reducing dither-phase variance scatter from $5.1\times$ to $<1.06\times$.
+
+\section{Production Extensions}\label{sec:extensions}
+
+\subsection{Streaming Isoplanatic Tiling and Partition-of-Unity Blending}\label{sec:tiling}
+
+Wide-field optics exhibit spatially varying field curvature, astigmatism, and corner defocus, while modern sensors ($4\mathrm{K}$--$9\mathrm{K}$, $N > 50$ exposures) easily exceed workstation RAM if loaded monolithically. I implement a two-pass disk-streaming tiling engine (\texttt{tiling.py}) that keeps memory strictly bounded:
+\begin{enumerate}
+  \item \textbf{Pass 1 (Global anchors):} Streams every frame once to fit per-frame sky models (order $0$, $1$, or $2$), estimate global noise $\hat{\sigma}_i$ from pooled $2\times2$ blocks across 9 distributed $256\times256$ anchor patches, and solve global low-$k$ photometric throughputs $\hat{T}_i$. Locking global $\hat{\sigma}_i$ and $\hat{T}_i$ across tiles prevents photometric step discontinuities and sky-pedestal drift between adjacent tiles.
+  \item \textbf{Pass 2 (Guarded isoplanatic tiles):} Iterates over a regular tile grid with interior overlap ($128\,\mathrm{px}$) and an outer reflect-padded FFT guard band ($48\,\mathrm{px}$), snapped upward to smooth composite lengths via \texttt{scipy.fft.next\_fast\_len} with multi-threaded FFT execution (\texttt{workers=-1}). Each tile estimates its own local OTF weights $\hat{q}_i(\mathbf{k})$ and discards the outer guard margin before stitching.
+\end{enumerate}
+
+A subtle statistical property governs tile blending in Fourier proper coaddition. Because adjacent overlapping tiles share the exact same underlying sensor noise realizations inside their overlap region, stitching tiles $A$ and $B$ with square-root Hann weights ($\sqrt{w_A}+\sqrt{w_B} \approx \sqrt{2}$ at mid-overlap) would constructively sum correlated noise and amplify background noise by $+41\%$ along seams. Enforcing an exact linear partition of unity,
+\begin{align}
+  w_A(x) + w_B(x) &= 1, \nonumber \\
+  w_A(x) &= \tfrac{1}{2}\!\left[1 + \cos\!\left(\frac{\pi x}{L_{\mathrm{ov}}}\right)\right],
+  \label{eq:cosine_pou}
+\end{align}
+preserves exact background noise whiteness across correlated overlaps (measured overlap noise ratio $1.0005\times$) while eliminating hard-edge boundary jumps across bright stars straddling tile seams.
+
+Empirically, tile core dimensions must obey $L_{\mathrm{tile}} \ge 512\,\mathrm{px}$ (and ideally $1024\,\mathrm{px}$ for $n_{\mathrm{ang}}=6$): smaller $288\,\mathrm{px}$ tiles on real M33 $1\times$ frames starved high-$k$ angular wedge bins and degraded $\mathrm{FRC}_{0.143}$ from $6.58''$ to $7.43''$. Consequently, \texttt{tile\_size="auto"} runs monolithically for frames $\le 1024\,\mathrm{px}$ and switches automatically to $1024\,\mathrm{px}$ raised-cosine tiling above $1024\,\mathrm{px}$. Streaming $N=12$ full-frame $2048\times2048$ FITS exposures completes in $35.2\,\mathrm{s}$ (down to $26.7\,\mathrm{s}$ with \texttt{next\_fast\_len}) at $386.7\,\mathrm{MB}$ peak Python heap.
+
+\subsection{Masking, Sky Models, and Seeing-Aware Outlier Rejection}\label{sec:rejection}
+
+Non-finite pixels and border-connected exact-zero dither strips are detected automatically via flood-fill connectivity and inpainted with the valid-frame throughput-scaled median before FFTs, preventing sharp step-edge ringing without contaminating noise statistics. Opt-in 2D linear or quadratic background polynomials (\texttt{bg\_order} $\in \{1,2\}$) remove rotating twilight or moonlit sky gradients on sky-masked pixels before global throughput estimation.
+
+More importantly, standard pixel-level sigma-clipping is fundamentally incompatible with variable-seeing proper coaddition. When seeing varies by $2\times$--$3\times$ across exposures, the brightest central pixels of stars in the \emph{sharpest} exposures rise many $\sigma$ above the stack median (which is dominated by softer frames). Naive sigma-clipping misidentifies those sharp star cores as positive cosmic rays and replaces them with blurred median pixels, destroying the exact high-frequency signal that proper coaddition is designed to preserve.
+
+Unlike single-frame Laplacian cosmic-ray detectors \citep{vanDokkum2001}, multi-frame outlier screening can exploit both local spatial contrast and aperture flux conservation. Under pure PSF broadening, a sharper frame exhibits a higher central peak than the stack median, but its integrated flux inside a $7\times7$ aperture matches the throughput-scaled median; conversely, a cosmic ray, satellite trail, or hot pixel injects \emph{excess} integrated flux. In \texttt{cross-frc-coadd}'s opt-in seeing-aware screen (\texttt{--reject-sigma 4.5}), a pixel residual $\Delta_{i}(\mathbf{x}) = I_i(\mathbf{x}) - \hat{T}_i M(\mathbf{x})$ is rejected only if it exceeds both an adaptive local-contrast threshold,
+\begin{equation}
+  |\Delta_i(\mathbf{x})| > \kappa\,\sigma_i + \gamma\,\mathrm{range}_{5\times5}(\hat{T}_i M)(\mathbf{x}) \qquad (\gamma = 0.5),
+\end{equation}
+and a $7\times7$ local flux-conservation check requiring the aperture-averaged residual to exceed $1.5\,\sigma_i/\sqrt{49}$. As verified on synthetic trails, real M33 $1\times$, and public ZTF M51 data (Section~\ref{sec:realsky}), this dual gate suppresses linear trails by $9.6\times$ while preserving $99.3\%$--$100.0\%$ of sharp star peaks.
+
+\subsection{Complex Cross-Power Phase Alignment and Automatic Anisotropy}\label{sec:phase}
+
+Even sub-pixel registration errors ($\sim 0.5$--$1.0\,\mathrm{px}$) or asymmetric comatic PSFs introduce odd Fourier phase shifts $\phi_i(\mathbf{k}) = -\phi_i(-\mathbf{k})$ that attenuate the real cross-power $\operatorname{Re}(\tilde{I}_i \tilde{R}_{-i}^*)$ by $\cos\phi_i(\mathbf{k})$. To handle residual astrometric jitter and optical coma without requiring star centroids \citep[complementing single-pair upsampled DFT registration;][]{GuizarSicairos2008}, \texttt{cross-frc-coadd} provides three phase modes:
+\begin{itemize}
+  \item \textbf{Star-free sub-pixel shifts (\texttt{phase\_mode="shift"}):} A two-pass leave-one-out estimator combines Cross-FRC-weighted coarse phase correlation with weighted least-squares fitting of the unwrapped linear phase ramp $\phi_i(\mathbf{k}) = -2\pi(k_x \Delta x_i + k_y \Delta y_i)$ across high-coherence modes, anchored to $\mathrm{median}(\Delta x)=\mathrm{median}(\Delta y)=0$. To prevent non-periodic edge Gibbs ringing while preserving exact white noise ($|\exp(+2\pi i \mathbf{k}\cdot\Delta\mathbf{r}_i)| = 1$), shifts are applied spatially on $16\,\mathrm{px}$ reflect-padded arrays \emph{before} final noise estimation and outlier screening. A dead-zone gate ($\max|\Delta\mathbf{r}_i| \ge 0.15\,\mathrm{px}$ or $\mathrm{median}|\Delta\mathbf{r}_i| \ge 0.08\,\mathrm{px}$) leaves already-aligned stacks completely unmodified. In tiled mode, \texttt{shift\_scope="tile"} (default) removes locally varying distortion better than global shifts.
+  \item \textbf{Zernike odd-phase coma conjugation (\texttt{phase\_mode="complex"}):} On the high-Cross-FRC signal disk ($k \le f_{\mathrm{cut}}$), \texttt{cross-frc-coadd} fits a ridge-regularized 6-parameter Zernike-orthogonalized odd Fourier phase model \citep{Noll1976} spanning linear tilt ($u, v$), primary coma ($(3\rho^2-2)u, (3\rho^2-2)v$), and trefoil ($u^3-3uv^2, 3u^2v-v^3$), anchored to the median frame. Every run reports the zero-noise-biased cubic odd-phase RMS diagnostic $\phi_{\mathrm{odd},i}$ (radians). In \texttt{complex} mode, frames exceeding a smooth dead-zone ($\phi_{\mathrm{odd},i} > 0.025\,\mathrm{rad}$, ramping to full weight at $0.040\,\mathrm{rad}$) receive an FRC-tapered conjugate phase screen $\exp[-i\,\tau(k)\phi_{\mathrm{odd},i}(\mathbf{k})]$ followed by one weight-refinement pass.
+  \item \textbf{$N$-invariant automatic anisotropy gate (\texttt{n\_angles="auto"}, default):} To deploy 6-wedge 2D OTFs only when genuine directional PSF variation exists and Fourier wedge bins are well populated, the normalized cross-power $u_{i,r,a} = (c_{i,r,a}/\bar{c}_{r,a}) / \langle c_{i,r,a}/\bar{c}_{r,a} \rangle_a$ cancels both scene power and isotropic seeing identically ($u \equiv 1$ for any isotropic OTF). Comparing $(u-1)^2$ against the Hann-windowed null cross-power variance yields reduced $\chi^2_{\mathrm{red}}$, standardized significance $z_{\mathrm{aniso}} = (\chi^2_{\mathrm{red}}-1)\sqrt{\mathrm{dof}/2}$, and fractional angular spread $\mathrm{rms}_{\mathrm{ang}}$. Requiring $r_{\mathrm{hi},6} \ge 0.85\,r_{\mathrm{hi},1}$, $\ge 10$ high-SNR radial rings, $\chi^2_{\mathrm{red}} \ge 2.2$, $z_{\mathrm{aniso}} \ge 35.0$, and $\mathrm{rms}_{\mathrm{ang}} \ge 0.22$ scales cleanly from $N=4$ quartiles to $N>50$ single frames and rejects correlated drizzle noise on steady stacks while detecting real 1D guiding trails and directional focus variation.
+\end{itemize}
+
+\section{Controlled Synthetic Ground-Truth Benchmarks}\label{sec:synth}
+
+To benchmark against known ground truth and the exact 2D Oracle Zackay \& Ofek coadd (supplied with exact true $T_i$, $P_i(\mathbf{k})$, and $\sigma_i$), I evaluate 11 synthetic regimes spanning the core estimator, Phase 1 tiling/preprocessing, and Phase 2 complex phase/anisotropy modules (Tables~\ref{tab:synth_core} and \ref{tab:synth_ext}, Figures~\ref{fig:core_synth} and \ref{fig:tiling_phase}).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig1_core_synthetic_oracle.pdf}
+  \caption{Controlled synthetic ground-truth benchmarks against the exact 2D Oracle Zackay \& Ofek coadd. (a) Photon-starved low-SNR sweep ($0.5\times$--$6\times$ noise): blind Cross-FRC tracks $99.1\%$--$99.9\%$ (1D) and $97.3\%$--$99.9\%$ (2D) of Oracle while FBA ($p=2$) collapses to $28.2\%$. (b) Fine-band SNR across four core regimes plus uneven $10\times$ variance-disparity multi-night stacks ($N=4,6$), where Cross-FRC retains $92.5\%$--$100.7\%$ while inverse-variance drops to $75.8\%$--$76.7\%$. (c) DC photometric flux bias under correlated seeing and extinction: Cross-FRC stays within $-0.06\%$ ($-1.2\%$ at $10\times$ variance) versus $+10.72\%$ bias for FWHM-only Zackay \& Ofek. (d) High-frequency background noise preservation: Cross-FRC matches Oracle ($0.70\times$--$0.77\times$ equal) while FBA inflates high-frequency noise by $3.62\times$--$3.82\times$.}
+  \label{fig:core_synth}
+\end{figure*}
+
+\begin{deluxetable*}{lcccccc}
+\tablecaption{Controlled Synthetic Ground-Truth Performance Across Core and Uneven Multi-Night Regimes\label{tab:synth_core}}
+\tablehead{
+  \colhead{Synthetic Regime} &
+  \colhead{Equal} &
+  \colhead{InvVar} &
+  \colhead{FBA ($p=2$)} &
+  \colhead{FWHM-ZO} &
+  \colhead{Cross-FRC} &
+  \colhead{2D Oracle} \\
+  \colhead{} &
+  \colhead{(\% Oracle)} &
+  \colhead{(\% Oracle)} &
+  \colhead{(\% Oracle)} &
+  \colhead{(\% Oracle)} &
+  \colhead{(\% Oracle)} &
+  \colhead{(Fine SNR)}
+}
+\startdata
+Mixed seeing + extinction ($N=40$) & 69.8\% & 67.2\% & 47.6\% & 99.2\%\tablenotemark{a} & \textbf{100.0\%} & 2.643 \\
+1D guiding trails ($30/40$ trailed, $6.5\times2\,\mathrm{px}$) & 75.8\% & 75.7\% & 78.2\% & 94.1\% & \textbf{97.4\%} (2D) & 2.655 \\
+Starless nebula ($0$ point stars) & 66.4\% & 74.7\% & 60.8\% & 76.3\% & \textbf{99.5\%} & 2.446 \\
+Low-SNR sweep ($6.0\times$ noise floor) & 63.7\% & 70.8\% & 28.2\% & 98.3\%\tablenotemark{a} & \textbf{99.1\%} & 0.699 \\
+Small-$N$ multi-night ($N=4$) & 73.9\% & 73.1\% & 72.7\% & 98.9\% & \textbf{92.6\%} & 2.372 \\
+Uneven $10\times$ variance ($N=4$, short sharp vs.\ deep blur) & 107.9\%\tablenotemark{b} & 75.8\% & \nodata & \nodata & \textbf{92.6\%} & 1.358 \\
+Uneven $10\times$ variance ($N=6$, mixed telescopes) & 112.2\%\tablenotemark{b} & 76.7\% & \nodata & \nodata & \textbf{100.7\%} & 1.569 \\
+\enddata
+\tablenotetext{a}{FWHM-only Zackay \& Ofek incurs a $+10.7\%$ DC photometric flux bias under correlated seeing and extinction, whereas Cross-FRC achieves $0.9994$ ($-0.06\%$).}
+\tablenotetext{b}{Unweighted equal averaging over-weights the single noisy sharp frame ($3\times$ higher noise $\sigma$), boosting fine-band contrast at the expense of severe low-frequency noise inflation; Oracle ZO maximizes full-spectrum white-noise SNR.}
+\end{deluxetable*}
+
+In mixed seeing and correlated low-altitude extinction ($N=40$), blind Cross-FRC matches the exact 2D Oracle to four significant digits ($100.0\%$, Fine SNR $2.643$ vs.\ $2.643$, DC flux ratio $0.9994$), whereas FWHM-only Zackay \& Ofek incurs a $+10.72\%$ DC flux bias and FBA collapses to $47.6\%$ ($3.75\times$ HF noise). Across a $12\times$ noise-multiplier sweep ($0.5\times$--$6.0\times$), Cross-FRC holds $99.1\%$--$99.9\%$ of Oracle while FBA collapses to $28.2\%$ ($3.82\times$ HF noise). On starless nebulae with zero stars, Cross-FRC achieves $99.5\%$ of Oracle ($+49.8\%$ over equal, $+33.3\%$ over inverse-variance); on 1D guiding trails, 6-wedge Cross-FRC achieves $97.4\%$ of 2D Oracle ($+3.9\%$ Fine SNR and $+9.0\%$ Fine MTF over radial $n_{\mathrm{ang}}=1$). On uneven $10\times$ variance-disparity stacks ($N=4, 6$), Cross-FRC retains $92.6\%$--$100.7\%$ of Oracle ($\mathrm{DC} = 0.987$--$0.988$) while inverse-variance falls to $75.8\%$--$76.7\%$.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig2_tiling_and_phase_ablations.pdf}
+  \caption{Production ablations for isoplanatic tiling, complex phase alignment, and automatic anisotropy selection. (a) Spatially varying corner defocus ($1024\times1024$, $N=20$): raised-cosine tiling lifts defocused corners $+34.0\%$ over global Cross-FRC while retaining $99.2\%$ center SNR. (b) Seam audit: partition-of-unity raised-cosine ($w_A+w_B=1$) reduces seam jumps by $2.0\times$--$2.2\times$ synthetically and $1.4\times$--$1.45\times$ on real M31/M33 while preserving $1.0005\times$ overlap noise whiteness. (c) Complex cross-power phase alignment: \texttt{shift} lifts $\pm 1.1\,\mathrm{px}$ jitter from $51.7\%\to94.6\%$ (stars) and $73.0\%\to95.2\%$ (starless); \texttt{complex} lifts comatic PSFs from $81.6\%\to95.4\%$ while maintaining exact $100.0\%$ parity on a $4\times$-noise symmetric null control. (d) Universal $N$-invariant auto-anisotropy decision plane ($\mathrm{rms}_{\mathrm{ang}}$ vs.\ $\chi^2_{\mathrm{red}}$) cleanly separating all 11 synthetic, astronomical, and microscopy test regimes.}
+  \label{fig:tiling_phase}
+\end{figure*}
+
+\begin{deluxetable*}{llccc}
+\tabletypesize{\scriptsize}
+\tablecaption{Ablation Summary for Isoplanatic Tiling, Seeing-Aware Rejection, Sky Polynomials, and Complex Phase Alignment\label{tab:synth_ext}}
+\tablehead{
+  \colhead{Module / Ablation} &
+  \colhead{Baseline} &
+  \colhead{Proposed Method} &
+  \colhead{Key Quantitative Gain} &
+  \colhead{Safety / Control Metric}
+}
+\startdata
+Isoplanatic tiling (corner defocus) & Global ($1.75$) / Hard ($0.083\sigma$) & Cosine $w_A+w_B=1$ ($2.35$) & $+34.0\%$ corner SNR; $2.0\times$ seam & Center $99.2\%$; overlap $1.0005\times$ \\
+Bright star straddling seam & Hard tiling ($0.416\sigma$ err) & Cosine tiling ($0.189\sigma$ err) & $2.20\times$ lower seam star error & Zero ringing ($48\,\mathrm{px}$ guard) \\
+Outlier rejection (trails + CRs) & Naive ($\gamma=0$, pk $0.661$) & Seeing-aware ($\kappa=4.5, \gamma=0.5$) & $9.6\times$ trail RMS cut ($5.36\to0.56\sigma$) & Star pk $0.993$; SNR $98.7\%$ clean \\
+Rotating 2D sky gradients & Scalar (\texttt{bg\_order=0}) & Plane / quad (\texttt{bg\_order=1,2}) & $+7.5\%$ Fine SNR ($2.635\to2.834$) & $\hat{T}$ max err $5.4\%\to3.6\%$ \\
+Sub-pixel jitter ($\pm 1.1\,\mathrm{px}$, stars) & \texttt{phase="none"} ($51.7\%$) & \texttt{phase="shift"} ($94.6\%$) & $+42.9$\,pp of Aligned Oracle & Shift RMS err $0.0206\,\mathrm{px}$ \\
+Sub-pixel jitter ($\pm 1.1\,\mathrm{px}$, starless) & \texttt{phase="none"} ($73.0\%$) & \texttt{phase="shift"} ($95.2\%$) & $+22.2$\,pp of Aligned Oracle & Shift RMS err $0.0195\,\mathrm{px}$ \\
+Comatic PSFs + $4\times$-noise null & \texttt{none} ($81.6\%$) / \texttt{shift} ($91.8\%$) & \texttt{phase="complex"} ($95.4\%$) & $+13.8$\,pp vs.\ \texttt{none}; $+3.6$\,pp vs.\ \texttt{shift} & $4\times$-noise null: \textbf{100.00\%} \\
+Local distortion ($512\times512$) & \texttt{shift\_scope="global"} ($2.81$) & \texttt{shift\_scope="tile"} ($2.94$) & $+4.8\%$ corner Fine SNR & Seam grad ratio $0.915$ \\
+\enddata
+\end{deluxetable*}
+
+Table~\ref{tab:synth_ext} and Figure~\ref{fig:tiling_phase} summarize the Phase 1 and Phase 2 ablations. Under field curvature ($1024\times1024$), raised-cosine tiling increases corner Fine SNR by $+34.0\%$ over global Cross-FRC ($1.754\to2.350$) while cutting synthetic seam differences by $2.0\times$--$2.2\times$ relative to hard tiling ($0.041\sigma$ median, $0.189\sigma$ max error on bright stars planted directly on the seam). Under $20\sigma$ satellite trails and $35\sigma$ cosmic rays with variable seeing, naive sigma-clipping ($\gamma=0$) collapses bright star peaks to $0.661$ and Fine SNR to $1.469$ (vs.\ $2.701$ clean reference), whereas seeing-aware screening ($\kappa=4.5, \gamma=0.5$) achieves $9.6\times$ trail suppression while preserving $99.3\%$ star peaks and $2.666$ Fine SNR. Under $\pm 1.1\,\mathrm{px}$ sub-pixel jitter, \texttt{phase\_mode="shift"} recovers shifts to $0.020\,\mathrm{px}$ RMS error even with zero stars; under comatic PSFs, \texttt{phase\_mode="complex"} reaches $95.4\%$ of the Complex Oracle while the $0.025\,\mathrm{rad}$ cubic dead-zone yields exact $100.00\%$ parity on a $4\times$-noise symmetric null control.
+
+\section{Real-Sky Multi-Instrument Validation}\label{sec:realsky}
+
+\subsection{Public NASA/IPAC ZTF Multi-Epoch M51 Benchmark}\label{sec:ztf}
+
+To provide a fully public, reproducible survey benchmark without proprietary data, I query the NASA/IPAC IRSA ZTF Image Back End \citep{Bellm2019,Masci2019} for M51 ($\alpha=202.4696^\circ, \delta=+47.1952^\circ$) in \textit{zr}-band (\texttt{field=757}, \texttt{ccdid=7}, \texttt{qid=2}, $1.012''\,\mathrm{px}^{-1}$). From $968$ archival science exposures, $N=40$ epochs are deterministically stratified across seeing ($1.40''$--$3.99''$, median $1.95''$, airmass $1.03$--$1.95$) and resampled via each cutout's native \texttt{RA---TPV} WCS onto a common $512\times512$ ($8.6'\times8.6'$) tangent grid. Alternating seeing-ranked epochs form two strictly disjoint $20/20$ split halves (Half~A and Half~B) with matched seeing distributions. Reference methods (\texttt{equal}, \texttt{invvar}, \texttt{fba}, and header-guided \texttt{fwhm\_zo}) receive ZTF's pipeline \texttt{MAGZP} and \texttt{SEEING} headers; \texttt{cross-frc-coadd} runs completely blindly on the unscaled cutouts.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig3_real_sky_ztf_and_m33_m31.pdf}
+  \caption{Real-sky validation across two independent instruments and three targets (all evaluated on strictly disjoint split halves). (a) Public NASA/IPAC ZTF M51 ($40$ \textit{zr} epochs, $20/20$ halves): blind Cross-FRC sits at the Pareto optimum ($\mathrm{CPS}_{2.5''}=1.248\times$, sky HF noise $-41.2\%$, star $W_{50}=2.55''$), beating ZTF-header FWHM-ZO ($1.148\times$, $2.68''$) and avoiding FBA's $+32.4\%$ HF noise inflation. (b) Variable-seeing outlier rejection ablation across synthetic, real M33 $1\times$, and real ZTF M51 data: naive pixel clipping ($\gamma=0$) systematically degrades sharp stars and high-$k$ cross-power, whereas seeing-aware screening ($\gamma=0.5$) retains $99\%$--$100\%$ of unclipped sharpness. (c) Wide-field multi-focus M33 ($53/53$): tiled adaptive Cross-FRC reaches $\mathrm{CPS}_{6''}=1.260\times$ ($2\times$ quartiles) and $\mathrm{CPS}_{8''}=1.568\times$ ($1\times$ per-frame), outperforming FWHM-ZO by $3.4\times$ and $2.4\times$. (d) Real-sky HF background noise across all three real datasets: Cross-FRC preserves or lowers sky noise while FBA inflates HF noise by $+22.6\%$ to $+45.3\%$.}
+  \label{fig:realsky}
+\end{figure*}
+
+\begin{deluxetable*}{lccccccccc}
+\tabletypesize{\scriptsize}
+\tablecaption{Real-Sky Disjoint Split-Half Validation on Public ZTF M51 ($20/20$), Wide-Field M33 ($53/53$), and M31 ($96/96$)\label{tab:realsky}}
+\tablehead{
+  \colhead{Dataset / Method} &
+  \colhead{Fine CPS\tablenotemark{a}} &
+  \colhead{Mid CPS\tablenotemark{a}} &
+  \colhead{$\mathrm{FRC}_{0.50}$} &
+  \colhead{$\mathrm{FRC}_{0.143}$} &
+  \colhead{LF Noise} &
+  \colhead{HF Noise} &
+  \colhead{Star $W_{50}$} &
+  \colhead{Peak} &
+  \colhead{Rej.\ \%}
+}
+\startdata
+\multicolumn{10}{l}{\textit{Public NASA/IPAC ZTF M51 (\textit{zr}, $1.01''\,\mathrm{px}^{-1}$, 40 epochs split $20/20$; seeing $1.40''$--$3.99''$)}} \\
+\hline
+Equal (\texttt{MAGZP}-norm) & $1.000\times$ & $1.000\times$ & $1.11''$\tablenotemark{b} & $1.11''$\tablenotemark{b} & $+0.0\%$ & $+0.0\%$ & $3.13''$ & $0.901$ & $0.000\%$ \\
+Inverse-Variance & $1.068\times$ & $1.016\times$ & $1.11''$ & $1.11''$ & $-30.1\%$ & $-43.1\%$ & $2.79''$ & $0.926$ & $0.000\%$ \\
+FBA ($p=2$) & $1.390\times$ & $1.110\times$ & $1.11''$ & $1.11''$ & $+1.1\%$ & $+32.4\%$ & $2.68''$ & $1.034$ & $0.000\%$ \\
+FWHM-ZO (\texttt{SEEING}+\texttt{MAGZP}) & $1.148\times$ & $1.035\times$ & $1.11''$ & $1.11''$ & $-30.2\%$ & $-43.2\%$ & $2.68''$ & $0.962$ & $0.000\%$ \\
+Cross-FRC (\texttt{auto}, naive clip) & $1.221\times$ & $1.139\times$ & $1.11''$ & $1.11''$ & $-40.8\%$ & $-41.4\%$ & $2.80''$ & $0.964$ & $0.648\%$ \\
+\textbf{Cross-FRC (\texttt{auto}, seeing+shift)} & \textbf{1.248$\times$} & \textbf{1.117$\times$} & $1.11''$ & $1.11''$ & \textbf{$-$40.8\%} & \textbf{$-$41.2\%} & \textbf{2.55$''$} & \textbf{1.000} & \textbf{0.0017\%} \\
+\hline
+\multicolumn{10}{l}{\textit{Wide-Field Multi-Focus M33 ($2\times$ CFA Drizzle quartiles, $2.98''\,\mathrm{px}^{-1}$, 106 frames split $53/53$)}} \\
+\hline
+Equal Mean & $1.000\times$ & $1.000\times$ & $9.18''$ & $5.91''$ & $+0.0\%$ & $+0.0\%$ & $20.93''$ & \nodata & $0.000\%$ \\
+FBA ($p=2$) & $2.504\times$\tablenotemark{c} & $1.746\times$ & $8.35''$ & $5.81''$ & $-1.1\%$ & $+24.3\%$ & $19.68''$ & \nodata & $0.000\%$ \\
+FWHM-ZO (stars) & $0.375\times$ & $0.882\times$ & $9.78''$ & $7.29''$ & $-0.4\%$ & $-0.6\%$ & $20.37''$ & \nodata & $0.000\%$ \\
+\textbf{Cross-FRC (tiled \texttt{auto})} & \textbf{1.260$\times$} & \textbf{1.116$\times$} & \textbf{8.94$''$} & \textbf{5.81$''$} & \textbf{$-$0.1\%} & \textbf{$+$2.4\%} & \textbf{20.80$''$} & \nodata & $0.000\%$ \\
+\hline
+\multicolumn{10}{l}{\textit{Wide-Field Multi-Focus M33 ($1\times$ Lanczos-4 per-frame, $5.96''\,\mathrm{px}^{-1}$, 106 frames split $53/53$)}} \\
+\hline
+Equal Mean & $1.000\times$ & $1.000\times$ & $14.18''$ & $9.62''$ & $+0.0\%$ & $+0.0\%$ & $28.68''$ & \nodata & $0.000\%$ \\
+FBA ($p=2$) & $1.956\times$\tablenotemark{c} & $1.479\times$ & $15.36''$ & $7.77''$ & $+0.6\%$ & $+45.3\%$ & $27.75''$ & \nodata & $0.000\%$ \\
+FWHM-ZO (stars) & $0.658\times$ & $0.542\times$ & $14.06''$ & $10.37''$ & $-0.4\%$ & $-0.2\%$ & $28.67''$ & \nodata & $0.000\%$ \\
+Cross-FRC (\texttt{auto}, naive clip) & $1.057\times$ & \nodata & $14.11''$ & $9.61''$ & $+0.0\%$ & $+0.4\%$ & $28.65''$ & \nodata & $0.33\%$ \\
+\textbf{Cross-FRC (\texttt{auto}, seeing clip)} & \textbf{1.568$\times$} & \textbf{1.258$\times$} & \textbf{14.04$''$} & \textbf{6.58$''$} & \textbf{$-$0.1\%} & \textbf{$+$2.9\%} & \textbf{28.53$''$} & \nodata & \textbf{0.001\%} \\
+\hline
+\multicolumn{10}{l}{\textit{Wide-Field Steady-Focus M31 Null Control ($2\times$ CFA Drizzle quartiles, $2.98''\,\mathrm{px}^{-1}$, 192 frames split $96/96$)}} \\
+\hline
+FBA ($p=2$) & $1.183\times$ & $0.805\times$ & $9.97''$ & $5.98''$ & $+0.2\%$ & $+22.6\%$ & $11.44''$ & \nodata & $0.000\%$ \\
+\textbf{Cross-FRC (\texttt{auto} $\to n_{\mathrm{ang}}=1$)} & \textbf{0.908$\times$} & \textbf{0.950$\times$} & \textbf{9.46$''$} & \textbf{5.99$''$} & \textbf{$-$1.3\%} & \textbf{$-$2.2\%} & \textbf{11.51$''$} & \nodata & $0.000\%$ \\
+\enddata
+\tablenotetext{a}{Fine/Mid unbiased split-half cross-power scales: $2.5''$/$4''$ on ZTF M51; $6''$/$8''$ on M33/M31 $2\times$; $8''$/$6''$ on M33 $1\times$.}
+\tablenotetext{b}{On bright M51 in 20-epoch ZTF \textit{zr} halves, SNR exceeds $\mathrm{FRC}=0.50$ up to the $2.2\,\mathrm{px}$ ($1.11''$) Nyquist ceiling.}
+\tablenotetext{c}{FBA's elevated raw cross-power is accompanied by $+24.3\%$ to $+45.3\%$ HF background noise inflation, lowering band SNR (\texttt{SNRg} $= 0.75$--$0.79$).}
+\end{deluxetable*}
+
+Table~\ref{tab:realsky} and Figure~\ref{fig:realsky}(a)--(b) reveal three striking results on real NASA/IPAC ZTF survey data:
+\begin{enumerate}
+  \item \textbf{Blind Cross-FRC outperforms header-guided \texttt{fwhm\_zo}:} With zero catalog or header input, \texttt{cross-frc-coadd} achieves the tightest stellar cores of all nine tested methods ($W_{50}=2.55''$ vs.\ $2.68''$ for \texttt{fwhm\_zo} and $3.13''$ for \texttt{equal}), higher $2.5''$ unbiased cross-power ($1.248\times$ vs.\ $1.148\times$), and deeper low-frequency sky-noise suppression ($-40.8\%$ vs.\ $-30.2\%$). The auto-anisotropy gate detects genuine 2D directional PSF variation across ZTF epochs ($\chi^2_{\mathrm{red}}=14.30, z=523.6, \mathrm{rms}_{\mathrm{ang}}=0.255 \to n_{\mathrm{ang}}=6$), explaining why empirical 2D OTF weighting surpasses scalar Gaussian FWHM models. Meanwhile, FBA inflates sky HF noise by $+32.4\%$, yielding a worse effective $2.5''$ SNR than unweighted averaging ($0.89\times$ vs.\ Cross-FRC $1.90\times$).
+  \item \textbf{Blind telemetry tracks ZTF pipeline calibration:} Across Half~A ($N=20$), blind $\hat{T}_i$ correlates with ZTF's pipeline \texttt{MAGZP} flux scale at Spearman $\rho=0.865$ ($5.5\%$ RMS relative difference), and the blind Cross-FRC quality score correlates with $-\texttt{SEEING}$ at $\rho=0.841$.
+  \item \textbf{Real-sky confirmation of seeing-aware rejection:} Naive pixel clipping ($\gamma=0$) rejects $0.648\%$ of ZTF pixels ($380\times$ more than seeing-aware screening), bloating stellar cores from $2.55''$ to $2.80''$ and cutting peak star flux by $-3.6\%$. Seeing-aware rejection ($\kappa=4.5, \gamma=0.5$) rejects only $0.0017\%$ (isolated cosmic rays), preserving $W_{50}=2.55''$ and $1.000$ peak photometry.
+\end{enumerate}
+
+\subsection{Wide-Field Multi-Focus M33 and Steady M31 Null Control}\label{sec:m33_m31}
+
+On wide-field color-filter-array (CFA) observations acquired with a $135\,\mathrm{mm}$ $f/2.4$ lens and ASI533MC Pro ($2.98''\,\mathrm{px}^{-1}$ at $2\times$ CFA Drizzle; $5.96''\,\mathrm{px}^{-1}$ at native $1\times$ Lanczos-4), strictly disjoint split halves of multi-focus/variable-altitude M33 ($53/53$ frames) and steady-focus M31 ($96/96$ frames) confirm every extension under wide-field chromatic and focus aberrations (Table~\ref{tab:realsky}, Figure~\ref{fig:realsky}(c)--(d)).
+
+On M33 $2\times$ seeing quartiles, raised-cosine isoplanatic tiling with \texttt{n\_angles="auto"} lifts unbiased $6''$ cross-power from $1.125\times$ (global 2D) to $1.260\times$ ($\mathrm{FRC}_{0.50}=8.94''$, $\mathrm{FRC}_{0.143}=5.81''$, LF noise $-0.1\%$) while reducing tile-seam differences $1.45\times$ relative to hard tiling ($0.166\sigma$ vs.\ $0.240\sigma$). On M33 $1\times$ per-frame stacks, naive clipping ($\gamma=0$) clips $0.33\%$ of sharp star cores and wipes out proper coaddition entirely ($\mathrm{CPS}_{8''}: 1.568\to1.057$, $\mathrm{FRC}_{0.143}: 6.58''\to9.61''$), whereas seeing-aware screening preserves $\mathrm{CPS}_{8''}=1.568\times$ and $\mathrm{FRC}_{0.143}=6.58''$ ($-31.6\%$ finer resolution than equal $9.62''$). On steady M31 ($96/96$), the calibrated auto-anisotropy gate cleanly selects $n_{\mathrm{ang}}=1$ across all three RGB channels ($\mathrm{rms}_{\mathrm{ang}}=0.15$--$0.19 < 0.22$), the shift dead-zone keeps $\Delta\mathbf{r}=0$, and sky HF noise stays $-2.2\%$ (vs.\ FBA $+22.6\%$).
+
+\section{Cross-Domain Validation: Confocal Fluorescence Microscopy}\label{sec:microscopy}
+
+Because \texttt{cross-frc-coadd} makes no astronomical assumptions (neither point sources nor Gaussian PSFs), it transfers directly to photon-starved optical microscopy, where axial focal drift, stage vibration, photobleaching, and Poisson-Gaussian detector noise mirror atmospheric seeing and extinction \citep{Koho2019}.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fig4_cross_domain_microscopy.pdf}
+  \caption{Cross-domain validation on the CC-0 Allen Institute for Cell Science 3D HeLa confocal fluorescence membrane Z-stack (\texttt{cells3d.tif}, $N=24$ photon-starved exposures). Top row (a)--(d): central $156\times156$ crop comparing focal-plane ground truth ($z=43$), unweighted equal average ($\mathrm{FineSNR}=1.59$, blurred by optical $Z$-defocus), FBA $p=2$ ($2.63$, speckled background), and blind Cross-FRC ($5.49$, sharp membranes with suppressed noise). Bottom row (e)--(f): quantitative Fine-band SNR and normalized RMSE across Regime~1 (real optical microscope $Z$-defocus, zero synthetic PSF) and Regime~2 (real $Z$-defocus plus 1D stage vibration and $\pm 0.9\,\mathrm{px}$ stage drift). Without domain retuning, \texttt{n\_angles="auto"} selects $n_{\mathrm{ang}}=1$ in Regime~1 and $n_{\mathrm{ang}}=6$ in Regime~2.}
+  \label{fig:microscopy}
+\end{figure*}
+
+I benchmark on the open CC-0 Allen Institute for Cell Science spinning-disk confocal Z-stack of HeLa cell membranes (\texttt{cells3d.tif}, $60\times256\times256$, distributed by \texttt{scikit-image}; \citealp{vanderWalt2014}). Using the crispest central focal slice ($z=43$) as ground truth, I test two $N=24$ photon-starved Poisson-Gaussian acquisition regimes:
+\begin{enumerate}
+  \item \textbf{Real optical $Z$-defocus (zero synthetic PSF):} Seven in-focus frames plus 17 defocused frames drawn directly from neighboring optical microscope $Z$-slices ($z \pm 3\dots11$) with $45\%$ photobleaching decay. Blind Cross-FRC (\texttt{n\_angles="auto"} $\to 1$) reaches $\mathrm{FineSNR}=5.490$ ($3.46\times$ equal $1.586$, $2.09\times$ FBA $2.632$), Pearson $r=0.9418$, and $\mathrm{NRMSE}=0.3365$ ($-45\%$ error vs.\ equal $0.6123$, $-30\%$ vs.\ FBA $0.4800$).
+  \item \textbf{Real $Z$-defocus + 1D stage vibration + $\pm 0.9\,\mathrm{px}$ stage drift:} Blind Cross-FRC (\texttt{n\_angles="auto"} $\to 6$, \texttt{phase\_mode="shift"}) reaches $\mathrm{FineSNR}=5.905$ ($2.48\times$ equal $2.386$, $1.52\times$ FBA $3.892$), Pearson $r=0.9591$, and $\mathrm{NRMSE}=0.2832$, automatically compensating both synthetic stage drift and real lateral shifts of tilted 3D cell membranes across $Z$-planes (Figure~\ref{fig:microscopy}).
+\end{enumerate}
+
+\section{Software, Diagnostics, and Discussion}\label{sec:software}
+
+The reference implementation is distributed as the MIT-licensed Python package \texttt{cross-frc-coadd} (core dependencies strictly \texttt{NumPy} and \texttt{SciPy}, optional \texttt{Astropy} for FITS I/O and \texttt{Matplotlib} for QA plots), accompanied by 18 automated unit tests, GitHub Actions CI and PyPI trusted-publishing workflows, a native Siril 1.4+ \texttt{sirilpy} integration script, and a two-stage example chaining super-resolved CFA biharmonic reconstruction per seeing stratum into \texttt{cross-frc-coadd} across strata.
+
+To make blind frequency-space weighting auditable in production pipelines, passing \texttt{--qa-report path.png} renders a compact $2\times2$ diagnostic sheet displaying (a) per-frame relative throughput $\hat{T}_i$ versus normalized noise $\sigma_i/\mathrm{median}(\sigma)$ colored by Cross-FRC sharpness score, (b) empirical radial OTF transfer curves $\hat{q}_i(k)/\hat{T}_i$ alongside the median Cross-FRC cutoff and auto-anisotropy statistics, (c) applied sub-pixel shifts and per-frame cubic odd-phase coma RMS against the $0.025\,\mathrm{rad}$ dead-zone, and (d) per-frame outlier rejection bars or the spatial tile diagnostic grid.
+
+\paragraph{Limitations and applicability.}
+Three physical boundaries govern applicability: (1) Like \citet{Zackay2017b}, \texttt{cross-frc-coadd} is optimal in the background-noise-dominated regime; on Poisson-dominated ultra-bright stellar cores, optimal weights become flux-dependent. (2) Cross-power weighting assumes a static underlying scene $S(\mathbf{x})$ across exposures; intrinsically variable transients or stochastic single-molecule blinking (such as DNA-PAINT) reduce inter-frame coherence and should be separated prior to coaddition. (3) Sub-pixel Fourier shift alignment handles rigid per-tile translations; large rotations, differential refraction, or nonlinear optical distortions exceeding a few pixels should still be rectified via WCS resampling before coaddition.
+
+Within these broad boundaries, leave-one-out Fourier cross-power proper coaddition provides a fast, mathematically principled, and empirically verified drop-in replacement for star-dependent coaddition across survey pipelines, wide-field astrophotography, and low-SNR optical microscopy.
+
+\section*{Acknowledgments}
+This work uses public archival science images from the Zwicky Transient Facility (ZTF), hosted by the NASA/IPAC Infrared Science Archive (IRSA), which is funded by NASA and operated by the California Institute of Technology, and open CC-0 confocal fluorescence microscopy data from the Allen Institute for Cell Science distributed via \texttt{scikit-image}. All source code, unit tests, and benchmark reproduction scripts are publicly archived under the MIT license at \url{https://github.com/roma-derski/cross-frc-coadd} (Zenodo concept DOI \href{https://doi.org/10.5281/zenodo.25722881}{10.5281/zenodo.25722881}).
+
+\software{NumPy, SciPy, Astropy, Matplotlib, Pillow, \texttt{cross-frc-coadd} (\url{https://doi.org/10.5281/zenodo.25722881}).}
+
+\bibliography{references}
+\bibliographystyle{aasjournal}
+
+\end{document}

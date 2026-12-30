@@ -40,7 +40,6 @@ from scipy.ndimage import gaussian_filter, gaussian_filter1d
 
 from .phase import (
     apply_fourier_shifts_spatial,
-    apply_fourier_shifts_spec,
     detect_anisotropy_n_angles,
     estimate_odd_phase_model,
     estimate_subpixel_shifts,

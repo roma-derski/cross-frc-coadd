@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sys
+import urllib.request
 from pathlib import Path
 
 import matplotlib as mpl
@@ -140,15 +141,17 @@ def build_fig1_core_synthetic() -> None:
         e4["xfrc_pct_of_oracle"],
         e6["xfrc_pct_of_oracle"],
     ]
-    # Use InvVar & FBA/Equal cleanly: compare Equal (first 4), InvVar (all 6), and Cross-FRC (all 6)
+    # Compare Equal (first 4), InvVar (all 6), and Cross-FRC (all 6), centering the 2-bar groups cleanly
     xx = np.arange(len(labels))
     w = 0.27
-    ax.bar(xx - w, [eq_v[0], eq_v[1], eq_v[2], eq_v[3], 0.0, 0.0], width=w, color=C_EQ, alpha=0.8, label="Equal Mean")
-    ax.bar(xx, iv_v, width=w, color=C_IV, alpha=0.85, label="Inverse-Variance")
-    ax.bar(xx + w, xfrc_v, width=w, color=C_XFRC, alpha=0.92, label="Blind Cross-FRC")
+    ax.bar(xx[:4] - w, eq_v[:4], width=w, color=C_EQ, alpha=0.8, label="Equal Mean")
+    iv_x = np.concatenate([xx[:4], xx[4:] - w / 2])
+    xf_x = np.concatenate([xx[:4] + w, xx[4:] + w / 2])
+    ax.bar(iv_x, iv_v, width=w, color=C_IV, alpha=0.85, label="Inverse-Variance")
+    ax.bar(xf_x, xfrc_v, width=w, color=C_XFRC, alpha=0.92, label="Blind Cross-FRC")
     ax.axhline(100.0, color="#888888", ls="--", lw=0.8)
     for i, val in enumerate(xfrc_v):
-        ax.text(xx[i] + w, val + 1.5, f"{val:.1f}%", ha="center", va="bottom", fontsize=6.2, fontweight="bold", color=C_XFRC)
+        ax.text(xf_x[i], val + 1.5, f"{val:.1f}%", ha="center", va="bottom", fontsize=6.2, fontweight="bold", color=C_XFRC)
     ax.set_xticks(xx)
     ax.set_xticklabels(labels, fontsize=6.8)
     ax.set_ylim(55, 114)
@@ -235,11 +238,12 @@ def build_fig2_tiling_and_phase() -> None:
         ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.06, f"{b.get_height():.2f}", ha="center", va="bottom", fontsize=6.4, fontweight="bold", color=C_XFRC)
     for b in b2:
         ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.06, f"{b.get_height():.2f}", ha="center", va="bottom", fontsize=6.4, color=C_XFRC2)
-    ax.annotate("+34.0%\nvs. global", xy=(3 - w / 2, 2.55), xytext=(1.55, 2.95),
-                arrowprops=dict(arrowstyle="->", color=C_XFRC, lw=0.9), fontsize=6.6, fontweight="bold", color=C_XFRC, ha="center")
+    corner_gain_pct = 100.0 * (a1["corner_fine_snr"]["tiled_cosine"] / a1["corner_fine_snr"]["global_xfrc"] - 1.0)
+    ax.annotate(f"+{corner_gain_pct:.1f}%\nvs. global", xy=(3 - w / 2, 2.70), xytext=(2.18, 3.72),
+                arrowprops=dict(arrowstyle="->", color=C_XFRC, lw=0.9), fontsize=6.5, fontweight="bold", color=C_XFRC, ha="center")
     ax.set_xticks(xx)
     ax.set_xticklabels(cats, fontsize=7.0)
-    ax.set_ylim(0.0, 4.75)
+    ax.set_ylim(0.0, 5.05)
     ax.set_ylabel("Fine-band SNR")
     ax.set_title("(a) Isoplanatic tiling under field curvature", loc="left", fontweight="bold")
     ax.legend(loc="upper center", ncol=2, frameon=True, framealpha=0.94, fontsize=6.7, columnspacing=0.9)
@@ -251,7 +255,7 @@ def build_fig2_tiling_and_phase() -> None:
     s_hrd = a1["seam_audit_at_512"]["tiled_hard"]
     metrics_s = ["Synth seam\nmedian", "Synth seam\np90", "Bright star\non seam", "Real M31\nseam med", "Real M33\nseam med"]
     v_cos = [s_cos["ctrl_seam_med_sigma"], s_cos["ctrl_seam_p90_sigma"], s_cos["seam_star_max_err_sigma"], 0.154, 0.166]
-    v_hrd = [s_hrd["ctrl_seam_med_sigma"], s_hrd["ctrl_seam_p90_sigma"], s_hrd["seam_star_max_err_sigma"], 0.219, 0.240]
+    v_hrd = [s_hrd["ctrl_seam_med_sigma"], s_hrd["ctrl_seam_p90_sigma"], s_hrd["seam_star_max_err_sigma"], 0.223, 0.233]
     yy = np.arange(len(metrics_s))
     h = 0.35
     ax.barh(yy - h / 2, v_hrd, height=h, color=C_FBA, alpha=0.85, label="Hard discard tiling")
@@ -265,7 +269,8 @@ def build_fig2_tiling_and_phase() -> None:
     ax.set_xlim(0.0, 0.56)
     ax.set_xlabel(r"Seam difference ($\sigma$ units, lower is better)")
     ax.set_title("(b) Partition-of-unity seam audit", loc="left", fontweight="bold")
-    ax.text(0.98, 0.05, "Overlap noise ratio:\n1.0005× (white)", transform=ax.transAxes, ha="right", va="bottom",
+    ov_ratio = s_cos["overlap_noise_std_ratio"]
+    ax.text(0.98, 0.05, f"Overlap noise ratio:\n{ov_ratio:.4f}× (white)", transform=ax.transAxes, ha="right", va="bottom",
             fontsize=6.4, bbox=dict(boxstyle="round,pad=0.25", fc="#f7f7f7", ec="#cccccc"))
     ax.legend(loc="upper right", frameon=True, framealpha=0.94, fontsize=6.3)
     ax.grid(axis="x", alpha=0.22, lw=0.5)
@@ -480,6 +485,11 @@ def build_fig3_real_sky() -> None:
 def build_fig4_cross_domain() -> None:
     mic = json.loads((RESULTS_DIR / "public_microscopy_metrics.json").read_text(encoding="utf-8"))
     cells_tif = REPO_DIR / "benchmarks" / "cache" / "microscopy" / "cells3d.tif"
+    if not cells_tif.exists():
+        cells_tif.parent.mkdir(parents=True, exist_ok=True)
+        src_url = mic["dataset"].get("source_url", "https://gitlab.com/scikit-image/data/-/raw/master/cells3d.tif")
+        print(f"Downloading {src_url} -> {cells_tif}", flush=True)
+        urllib.request.urlretrieve(src_url, cells_tif)
 
     # Reconstruct the visual comparison crops directly from cached Allen Institute cells3d.tif
     im = Image.open(cells_tif)

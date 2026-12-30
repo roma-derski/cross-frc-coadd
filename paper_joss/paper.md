@@ -46,8 +46,12 @@ Widely used astronomical stacking packages—including Drizzle [@Fruchter2002], 
 
 `cross-frc-coadd` ships with 18 unit tests and seven reproducible benchmark scripts covering controlled synthetic Oracle regimes, public NASA/IPAC ZTF archival imaging, wide-field multi-focus astrophotography, and confocal fluorescence microscopy:
 
-- **Synthetic Oracle benchmarks:** Achieves $92.6\%$--$100.7\%$ of the exact 2D Oracle Zackay \& Ofek fine-band SNR across mixed seeing and extinction ($100.0\%$), low-SNR sweeps up to $6\times$ noise ($99.1\%$ vs.\ FBA $28.2\%$), 1D guiding trails ($97.4\%$), starless nebulae ($99.5\%$), uneven $10\times$ multi-night stacks ($92.6\%$--$100.7\%$), $\pm 1.1\,\mathrm{px}$ jitter ($94.6\%$--$95.2\%$), and comatic PSFs ($95.4\%$, $100.0\%$ on high-noise symmetric null controls).
+- **Synthetic Oracle benchmarks:** Achieves $92.5\%$--$100.7\%$ of the exact 2D Oracle Zackay \& Ofek fine-band SNR across mixed seeing and extinction ($100.0\%$), low-SNR sweeps up to $6\times$ noise ($99.1\%$ vs.\ FBA $28.2\%$), 1D guiding trails ($97.4\%$), starless nebulae ($99.5\%$), uneven $10\times$ multi-night stacks ($92.5\%$--$100.7\%$), $\pm 1.1\,\mathrm{px}$ jitter ($94.6\%$--$95.2\%$), and comatic PSFs ($95.4\%$, $100.0\%$ on high-noise symmetric null controls).
 - **Public NASA/IPAC ZTF M51 benchmark (`40` *zr* epochs, `20/20` split halves):** Blind `cross-frc-coadd` outperforms ZTF's own `SEEING`+`MAGZP` header-guided Zackay \& Ofek stack ($\mathrm{CPS}_{2.5''} = 1.248\times$ vs.\ $1.148\times$, star $W_{50} = 2.55''$ vs.\ $2.68''$, sky noise $-40.8\%/-41.2\%$ vs.\ FBA $+32.4\%$) while recovering zero points ($\rho = 0.865$) and seeing ($\rho = 0.841$) blindly.
 - **Cross-domain fluorescence microscopy (`cells3d`, CC-0 Allen Institute):** Reaches $3.46\times$ equal ($2.09\times$ FBA) fine-band SNR under real optical $Z$-defocus and $2.48\times$ equal ($1.52\times$ FBA) under 1D stage vibration and drift [@Koho2019; @vanderWalt2014].
+
+# AI usage disclosure
+
+Large-language-model coding assistants were used as interactive pair-programming and editing tools during software engineering, unit-test scaffolding, benchmark scripting, and manuscript drafting. The author designed the core mathematical formulation and experimental validations, executed all tests and benchmarks locally, and audited and verified all code, equations, figures, and reported metrics.
 
 # References

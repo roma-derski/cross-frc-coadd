@@ -3,42 +3,42 @@
     "corner_fine_snr": {
       "equal": 1.842,
       "global_xfrc": 1.7535,
-      "tiled_cosine": 2.3503,
-      "tiled_hard": 2.3503
+      "tiled_cosine": 2.337,
+      "tiled_hard": 2.337
     },
     "center_fine_snr": {
       "equal": 3.6307,
       "global_xfrc": 3.6316,
-      "tiled_cosine": 3.6034,
-      "tiled_hard": 3.2674
+      "tiled_cosine": 3.6039,
+      "tiled_hard": 3.2804
     },
     "seam_audit_at_512": {
       "tiled_cosine": {
-        "ctrl_seam_med_sigma": 0.0412,
-        "ctrl_seam_p90_sigma": 0.1132,
-        "var_psf_seam_grad_ratio": 0.9644,
-        "overlap_noise_std_ratio": 1.0005,
-        "seam_star_max_err_sigma": 0.1892
+        "ctrl_seam_med_sigma": 0.0383,
+        "ctrl_seam_p90_sigma": 0.1027,
+        "var_psf_seam_grad_ratio": 0.9579,
+        "overlap_noise_std_ratio": 1.0003,
+        "seam_star_max_err_sigma": 0.188
       },
       "tiled_hard": {
-        "ctrl_seam_med_sigma": 0.0832,
-        "ctrl_seam_p90_sigma": 0.2269,
-        "var_psf_seam_grad_ratio": 0.9488,
+        "ctrl_seam_med_sigma": 0.077,
+        "ctrl_seam_p90_sigma": 0.2165,
+        "var_psf_seam_grad_ratio": 0.9521,
         "overlap_noise_std_ratio": 0.9973,
-        "seam_star_max_err_sigma": 0.4163
+        "seam_star_max_err_sigma": 0.4436
       }
     },
     "seam_audit_cosine_mid_overlap_384": {
-      "ctrl_seam_med_sigma": 0.0452,
-      "ctrl_seam_p90_sigma": 0.1282,
-      "var_psf_seam_grad_ratio": 0.9768,
-      "overlap_noise_std_ratio": 0.9984,
-      "seam_star_max_err_sigma": 0.1892
+      "ctrl_seam_med_sigma": 0.0448,
+      "ctrl_seam_p90_sigma": 0.1264,
+      "var_psf_seam_grad_ratio": 0.9852,
+      "overlap_noise_std_ratio": 0.9985,
+      "seam_star_max_err_sigma": 0.188
     },
     "runtimes_s": {
-      "global": 3.41,
-      "tiled_cosine": 7.15,
-      "tiled_hard": 2.81
+      "global": 3.66,
+      "tiled_cosine": 8.59,
+      "tiled_hard": 3.91
     },
     "n_tiles": {
       "cosine": 9,
@@ -102,8 +102,8 @@
       2048
     ],
     "raw_cube_mb": 192.0,
-    "peak_py_heap_mb": 386.7,
+    "peak_py_heap_mb": 466.2,
     "n_tiles": 9,
-    "elapsed_s": 35.15
+    "elapsed_s": 34.17
   }
 }

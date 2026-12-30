@@ -24,10 +24,12 @@ Install the core package (NumPy and SciPy only):
 pip install -e .
 ```
 
-Install optional FITS I/O (`astropy`), figure plotting (`matplotlib`), and test dependencies (`pytest`):
+Install optional FITS I/O (`astropy`), figure plotting (`matplotlib`), benchmark dependencies (`Pillow`), and test tools (`pytest`):
 
 ```bash
 pip install -e ".[dev]"
+# Or install only benchmark dependencies:
+pip install -e ".[benchmarks]"
 ```
 
 ## Quick start
@@ -100,10 +102,11 @@ cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
    python benchmarks/06_public_ztf_m51_benchmark.py
    python benchmarks/07_public_microscopy_benchmark.py
    ```
-5. Rebuild *RNAAS* Figure 1 (`paper/fig1_cross_frc_coadd.pdf` and `paper/fig1_cross_frc_coadd.png`) and audit *RNAAS* compliance:
+5. Rebuild the *RNAAS* Figure 1 (`paper/fig1_cross_frc_coadd.{pdf,png}`), audit *RNAAS* compliance, or rebuild all four full-paper figures (`paper_pasp/fig1`–`fig4.{pdf,png}`):
    ```bash
    python benchmarks/build_rnaas_figure.py
    python paper/check_rnaas_wordcount.py
+   python benchmarks/build_pasp_figures.py
    ```
 
 ### Summary of benchmark results
@@ -114,8 +117,8 @@ cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
 | Low-SNR sweep (`0.5×` to `6×` noise) | `99.1%–99.9%` of 2D Oracle (1D); `97.3%–99.9%` (2D) | FBA collapses to `28.2%` (`3.8×` HF noise vs. equal) |
 | 1D guiding trails (`30/40` trailed `6.5×2` px) | `97.4%` of 2D Oracle (`n_angles=6` / `auto`) | `+3.9%` Fine SNR and `+9.0%` Fine MTF over radial `n_angles=1` |
 | Starless nebula (`0` stars) | `99.5%` of 2D Oracle (`Res_0.5`: `3.37 -> 2.78` px) | `+49.8%` over equal; `+33.3%` over inverse-variance |
-| Small-$N$ and uneven $10\times$ multi-night (`N = 4, 6`) | `92.6%–100.7%` of Oracle (`DC = 0.987–0.988`) | Inverse-variance drops to `75.8%–76.7%` |
-| Isoplanatic tiling (`1024×1024`, corner defocus) | `+34.0%` corner SNR over global (`0.041σ` seam diff) | `2.0×–2.2×` cleaner seams than hard tiling; `1.0005` overlap noise ratio |
+| Small-$N$ and uneven $10\times$ multi-night (`N = 4, 6`) | `92.5%–100.7%` of Oracle (`DC = 0.987–0.988`) | Inverse-variance drops to `75.8%–76.7%` |
+| Isoplanatic tiling (`1024×1024`, corner defocus) | `+33.3%` corner SNR over global (`0.038σ` seam diff) | `2.0×–2.4×` cleaner seams than hard tiling; `1.0003` overlap noise ratio |
 | Sub-pixel jitter (`±1.1 px`, `phase_mode="shift"`) | `94.6%` (stars) / `95.2%` (starless) of Aligned Oracle | Lifts from `51.7%` / `73.0%` (`0.020 px` RMS shift error) |
 | Comatic PSFs + $4\times$-noise null (`phase_mode="complex"`) | `95.4%` of Complex Oracle; `100.0%` on null control | Lifts from `81.6%` (`none`) and `91.8%` (`shift`) with zero noise inflation |
 | Real sky: M33 `2×` CFA quartiles (`53/53`, tiled `auto`) | `CPS_6" = 1.260×`, `FRC_0.50 = 8.94″`, `FRC_0.143 = 5.81″` | Equal `9.18″ / 5.91″`; FWHM-only `9.78″`; LF noise `-0.1%` |
@@ -129,7 +132,7 @@ cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
 - **Siril 1.4+ (`sirilpy`) integration:** [`integrations/siril/cross_frc_coadd_siril.py`](integrations/siril/cross_frc_coadd_siril.py) (see [`integrations/siril/README.md`](integrations/siril/README.md)).
 - **Two-stage `m25-biharmonic-stack` -> `cross-frc-coadd` pipeline:** [`examples/two_stage_biharmonic_cross_frc.py`](examples/two_stage_biharmonic_cross_frc.py).
 
-See [`ROADMAP.md`](ROADMAP.md) for Phase 4 (*PASP*/*Astronomy & Computing* manuscript and JOSS/PyPI release) plans.
+See [`ROADMAP.md`](ROADMAP.md) for Phase 4 (*PASP* manuscript and JOSS/PyPI release) plans, and [`CONTRIBUTING.md`](CONTRIBUTING.md) for bug reports, support, and development guidelines.
 
 ## Citation and Zenodo archive
 

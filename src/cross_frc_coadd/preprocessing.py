@@ -362,7 +362,7 @@ def reject_and_inpaint_stack(
                 box_abs = uniform_filter(abs_res, size=7, mode="nearest") * 49.0
                 net_ratio = np.abs(box_signed) / np.maximum(box_abs, 1e-12)
                 near_peak = ref_full >= (0.25 * local_max_5x5)
-                modest_net = np.abs(box_signed) < (reject_sigma * 7.0 * sig[i] + 0.35 * t[i] * np.maximum(box_abs, 0.0))
+                modest_net = np.abs(box_signed) < (reject_sigma * 7.0 * sig[i] + 0.35 * np.maximum(box_abs, 0.0))
                 seeing_core = on_structure & near_peak & (net_ratio < 0.55) & modest_net
                 cand &= ~seeing_core
 

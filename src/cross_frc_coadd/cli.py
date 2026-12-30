@@ -4,36 +4,11 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 import numpy as np
 
-from .core import cross_frc_proper_coadd
-
-
-def _load_stack(paths: List[Path]) -> Tuple[np.ndarray, Optional[object]]:
-    """Load either a single `.npy` cube or a list of aligned FITS/`.npy` frames."""
-    if len(paths) == 1 and paths[0].suffix.lower() == ".npy":
-        return np.load(paths[0]).astype(np.float32), None
-
-    if all(p.suffix.lower() == ".npy" for p in paths):
-        frames = [np.load(p).astype(np.float32) for p in paths]
-        return np.stack(frames, axis=0), None
-
-    try:
-        from astropy.io import fits
-    except ImportError as exc:
-        raise SystemExit("Install optional FITS support with `pip install cross-frc-coadd[fits]`.") from exc
-
-    frames = []
-    header = None
-    for idx, p in enumerate(paths):
-        with fits.open(p) as hdul:
-            data = np.asarray(hdul[0].data, dtype=np.float32)
-            if idx == 0:
-                header = hdul[0].header.copy()
-        frames.append(data)
-    return np.stack(frames, axis=0), header
+from .tiling import cross_frc_proper_coadd_files
 
 
 def _save_output(out_path: Path, data: np.ndarray, header: Optional[object]) -> None:
@@ -62,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Input aligned FITS/.npy frames (N >= 3) or a single (N, H, W)/(N, C, H, W) .npy cube.",
     )
     parser.add_argument("-o", "--output", type=Path, required=True, help="Output FITS or .npy path.")
+    parser.add_argument("--json", type=Path, default=None, help="Optional JSON path to save diagnostic metadata.")
     parser.add_argument(
         "--n-angles",
         type=int,
@@ -76,24 +52,83 @@ def build_parser() -> argparse.ArgumentParser:
         help="Minimum median leave-one-out Cross-FRC defining the signal band (default: 0.03).",
     )
     parser.add_argument(
+        "--bg-order",
+        type=int,
+        choices=(0, 1, 2),
+        default=0,
+        help="Per-frame sky background order: 0 = scalar 25th-pct pedestal (default), 1 = 2D plane, 2 = 2D quadratic.",
+    )
+    parser.add_argument(
+        "--reject-sigma",
+        type=float,
+        default=None,
+        help="Opt-in seeing-aware pre-FFT outlier rejection threshold in sigma units (for example, 4.5).",
+    )
+    parser.add_argument(
+        "--reject-grad-scale",
+        type=float,
+        default=0.5,
+        help="Local 5x5 contrast protection scale for --reject-sigma (default: 0.5).",
+    )
+    parser.add_argument(
+        "--no-mask-zero-borders",
+        action="store_true",
+        help="Disable automatic masking of border-connected exact-zero dither strips.",
+    )
+    parser.add_argument(
+        "--tile-size",
+        type=int,
+        default=0,
+        help="Isoplanatic tile core size in pixels (0 = monolithic [default]; 1024 recommended for >= 4K sensors).",
+    )
+    parser.add_argument(
+        "--overlap",
+        type=int,
+        default=128,
+        help="Interior overlap width in pixels for cosine tile blending (default: 128).",
+    )
+    parser.add_argument(
+        "--guard-px",
+        type=int,
+        default=48,
+        help="Outer FFT discard margin per tile in pixels (default: 48).",
+    )
+    parser.add_argument(
+        "--blend-mode",
+        type=str,
+        choices=("cosine", "hard"),
+        default="cosine",
+        help="Tile stitching mode: 'cosine' (raised-cosine w_A+w_B=1) or 'hard' (discard margin only).",
+    )
+    parser.add_argument(
         "--no-pedestal",
         action="store_true",
-        help="Do not restore the median sky pedestal to the coadded output.",
+        help="Do not restore the median sky pedestal/background model to the coadded output.",
     )
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
-    cube, header = _load_stack(args.inputs)
-    coadd, info = cross_frc_proper_coadd(
-        cube,
+    coadd, info, header = cross_frc_proper_coadd_files(
+        args.inputs,
+        tile_size=args.tile_size,
+        overlap=args.overlap,
+        guard_px=args.guard_px,
+        blend_mode=args.blend_mode,
         n_angles=args.n_angles,
         n_iter_refine=args.n_iter,
         frc_floor=args.frc_floor,
         preserve_pedestal=not args.no_pedestal,
+        bg_order=args.bg_order,
+        reject_sigma=args.reject_sigma,
+        reject_grad_scale=args.reject_grad_scale,
+        mask_zero_borders=not args.no_mask_zero_borders,
     )
     _save_output(args.output, coadd, header)
+    if args.json is not None:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(info, indent=2), encoding="utf-8")
     print(json.dumps(info, indent=2))
     return 0
 

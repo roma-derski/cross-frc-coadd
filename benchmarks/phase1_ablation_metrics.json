@@ -1,0 +1,109 @@
+{
+  "ablation_1_isoplanatic_tiling_and_seams": {
+    "corner_fine_snr": {
+      "equal": 1.842,
+      "global_xfrc": 1.7535,
+      "tiled_cosine": 2.3503,
+      "tiled_hard": 2.3503
+    },
+    "center_fine_snr": {
+      "equal": 3.6307,
+      "global_xfrc": 3.6316,
+      "tiled_cosine": 3.6034,
+      "tiled_hard": 3.2674
+    },
+    "seam_audit_at_512": {
+      "tiled_cosine": {
+        "ctrl_seam_med_sigma": 0.0412,
+        "ctrl_seam_p90_sigma": 0.1132,
+        "var_psf_seam_grad_ratio": 0.9644,
+        "overlap_noise_std_ratio": 1.0005,
+        "seam_star_max_err_sigma": 0.1892
+      },
+      "tiled_hard": {
+        "ctrl_seam_med_sigma": 0.0832,
+        "ctrl_seam_p90_sigma": 0.2269,
+        "var_psf_seam_grad_ratio": 0.9488,
+        "overlap_noise_std_ratio": 0.9973,
+        "seam_star_max_err_sigma": 0.4163
+      }
+    },
+    "seam_audit_cosine_mid_overlap_384": {
+      "ctrl_seam_med_sigma": 0.0452,
+      "ctrl_seam_p90_sigma": 0.1282,
+      "var_psf_seam_grad_ratio": 0.9768,
+      "overlap_noise_std_ratio": 0.9984,
+      "seam_star_max_err_sigma": 0.1892
+    },
+    "runtimes_s": {
+      "global": 3.41,
+      "tiled_cosine": 7.15,
+      "tiled_hard": 2.81
+    },
+    "n_tiles": {
+      "cosine": 9,
+      "hard": 4
+    }
+  },
+  "ablation_2_rejection_and_borders": {
+    "ref_clean_fine_snr": 2.7005,
+    "no_rejection_mask_only": {
+      "fine_snr": 2.5283,
+      "trail_rms_sigma": 5.361,
+      "trail_p99_sigma": 7.626,
+      "bright_star_peak_med": 0.9862,
+      "bright_star_peak_min": 0.9854,
+      "border_rms_sigma": 1.034,
+      "masked_frac": 0.025858,
+      "rejected_frac": 0.0
+    },
+    "naive_grad0_clip": {
+      "fine_snr": 1.4691,
+      "trail_rms_sigma": 1.758,
+      "trail_p99_sigma": 2.297,
+      "bright_star_peak_med": 0.6605,
+      "bright_star_peak_min": 0.637,
+      "border_rms_sigma": 0.956,
+      "masked_frac": 0.025858,
+      "rejected_frac": 0.001992
+    },
+    "protected_sigma4p5_grad0p5": {
+      "fine_snr": 2.6656,
+      "trail_rms_sigma": 0.558,
+      "trail_p99_sigma": 1.418,
+      "bright_star_peak_med": 0.9927,
+      "bright_star_peak_min": 0.9923,
+      "border_rms_sigma": 0.943,
+      "masked_frac": 0.025858,
+      "rejected_frac": 0.001011
+    }
+  },
+  "ablation_3_sky_gradients": {
+    "bg_order_0": {
+      "fine_snr": 2.6353,
+      "throughput_max_err": 0.0536,
+      "sky_edge_spread": 0.09693
+    },
+    "bg_order_1": {
+      "fine_snr": 2.834,
+      "throughput_max_err": 0.0429,
+      "sky_edge_spread": 0.0941
+    },
+    "bg_order_2": {
+      "fine_snr": 2.8329,
+      "throughput_max_err": 0.0356,
+      "sky_edge_spread": 0.09336
+    }
+  },
+  "ablation_4_streaming_fits_memory": {
+    "stack_shape": [
+      12,
+      2048,
+      2048
+    ],
+    "raw_cube_mb": 192.0,
+    "peak_py_heap_mb": 386.7,
+    "n_tiles": 9,
+    "elapsed_s": 35.15
+  }
+}

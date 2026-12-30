@@ -2,6 +2,15 @@
 
 All notable changes to `cross-frc-coadd` are documented in this file.
 
+## [0.4.0] — 2026-12-30 (Phase 3: Public archival benchmarks, QA reports, and integrations)
+
+### Added
+- **Diagnostic QA report (`qa.py`, `--qa-report`):** Added `generate_qa_report` and `return_qa=True` across `core.py`, `tiling.py`, and `cli.py` to render compact 2×2 PNG/PDF QA sheets (frame photometry/noise/sharpness, radial OTF transfer weights and Cross-FRC cutoff, astrometric shifts and odd-phase coma RMS, and outlier rejection or spatial tile grids).
+- **Public NASA/IPAC ZTF M51 benchmark (`benchmarks/06_public_ztf_m51_benchmark.py`):** Reproducible 40-epoch `zr` archival benchmark (`20/20` disjoint split halves, seeing `1.41"`–`3.92"`), demonstrating that blind Cross-FRC outperforms ZTF header-guided `SEEING + MAGZP` Zackay & Ofek (`W50" = 2.55"` vs. `2.68"`, `CPS_2.5" = 1.248` vs. `1.148`, `LF/HF = -40.8% / -41.2%`) and validating seeing-aware vs. naive clipping on real survey data (`benchmarks/results/public_ztf_m51_metrics.json`).
+- **Public cross-domain fluorescence microscopy benchmark (`benchmarks/07_public_microscopy_benchmark.py`):** Reproducible benchmark on the CC-0 Allen Institute `cells3d.tif` confocal Z-stack showing `3.46×` equal (`2.09×` FBA) fine-band SNR under real optical Z-defocus and `5.905` (`2.48×` equal, `1.52×` FBA) under 1D stage vibration and sub-pixel drift (`benchmarks/results/public_microscopy_metrics.json`).
+- **Packaging and practitioner integrations:** Added PyPI Trusted Publishing (`.github/workflows/publish.yml`), build/twine CI validation (`.github/workflows/ci.yml`), Siril 1.4+ `sirilpy` integration (`integrations/siril/cross_frc_coadd_siril.py`), and a two-stage `m25-biharmonic-stack` -> `cross-frc-coadd` example (`examples/two_stage_biharmonic_cross_frc.py`).
+- **Unit tests:** Added `tests/test_phase3_qa_and_integrations.py`.
+
 ## [0.3.0] — 2026-12-30 (Consolidated Phases 1 and 2 on `develop`)
 
 ### Added

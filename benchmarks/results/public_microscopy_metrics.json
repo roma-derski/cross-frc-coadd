@@ -1,0 +1,103 @@
+{
+  "dataset": {
+    "name": "Allen Institute for Cell Science 3D HeLa Confocal Membrane Stack (cells3d.tif)",
+    "source_url": "https://gitlab.com/scikit-image/data/-/raw/master/cells3d.tif",
+    "license": "CC-0",
+    "focal_plane_z": 43,
+    "image_shape": [
+      256,
+      256
+    ]
+  },
+  "regime_1_real_z_defocus_photon_starved": {
+    "metrics": {
+      "equal": {
+        "fine_snr": 1.586,
+        "pearson_r": 0.7971,
+        "nrmse": 0.6123,
+        "hf_bg_noise_pct": 0.0
+      },
+      "invvar": {
+        "fine_snr": 1.4944,
+        "pearson_r": 0.7813,
+        "nrmse": 0.6345,
+        "hf_bg_noise_pct": 1.03
+      },
+      "fba": {
+        "fine_snr": 2.6318,
+        "pearson_r": 0.8814,
+        "nrmse": 0.48,
+        "hf_bg_noise_pct": -9.18
+      },
+      "xfrc_auto": {
+        "fine_snr": 5.4904,
+        "pearson_r": 0.9418,
+        "nrmse": 0.3365,
+        "hf_bg_noise_pct": -5.42
+      }
+    },
+    "auto_n_angles": 1,
+    "anisotropy_diag": {
+      "selected_n_angles": 1,
+      "reason": "isotropic_confirmed",
+      "z_aniso": 29.63,
+      "chi2_red": 1.988,
+      "rms_ang": 0.6911,
+      "n_good_bins": 15
+    }
+  },
+  "regime_2_z_defocus_vibration_and_stage_drift": {
+    "metrics": {
+      "equal": {
+        "fine_snr": 2.3857,
+        "pearson_r": 0.8823,
+        "nrmse": 0.4707,
+        "hf_bg_noise_pct": 0.0
+      },
+      "invvar": {
+        "fine_snr": 2.2956,
+        "pearson_r": 0.8763,
+        "nrmse": 0.4818,
+        "hf_bg_noise_pct": 0.47
+      },
+      "fba": {
+        "fine_snr": 3.8919,
+        "pearson_r": 0.9422,
+        "nrmse": 0.3365,
+        "hf_bg_noise_pct": -3.42
+      },
+      "xfrc_1d_none": {
+        "fine_snr": 4.8346,
+        "pearson_r": 0.9423,
+        "nrmse": 0.3351,
+        "hf_bg_noise_pct": -2.67
+      },
+      "xfrc_auto_none": {
+        "fine_snr": 4.783,
+        "pearson_r": 0.9437,
+        "nrmse": 0.331,
+        "hf_bg_noise_pct": -2.68
+      },
+      "xfrc_auto_shift": {
+        "fine_snr": 5.9046,
+        "pearson_r": 0.9591,
+        "nrmse": 0.2832,
+        "hf_bg_noise_pct": -1.76
+      }
+    },
+    "auto_n_angles": 6,
+    "anisotropy_diag": {
+      "selected_n_angles": 6,
+      "reason": "anisotropic_detected",
+      "z_aniso": 60.5,
+      "chi2_red": 3.355,
+      "rms_ang": 0.6332,
+      "n_good_bins": 11
+    },
+    "shift_px_med_max": [
+      1.071,
+      2.1425
+    ]
+  },
+  "elapsed_s": 2.6
+}

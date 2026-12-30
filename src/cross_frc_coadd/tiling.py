@@ -574,6 +574,7 @@ def _coadd_channel_tiled(
     phase_mode: str = "none",
     shift_scope: str = "tile",
     max_shift: float = 8.0,
+    return_qa: bool = False,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     t0 = time.perf_counter()
     H, W = src.height, src.width
@@ -606,6 +607,7 @@ def _coadd_channel_tiled(
     tile_n_angles: List[int] = []
     tile_shift_max: List[float] = []
     tile_odd_med: List[float] = []
+    tile_qa_list: List[Dict[str, Any]] = []
     uncovered_total = 0
 
     for yi, (y0, y1) in enumerate(y_tiles):
@@ -645,12 +647,15 @@ def _coadd_channel_tiled(
                 fixed_t_low=t_low_global,
                 skip_bg_subtraction=True,
                 fft_dtype="float32",
+                return_qa=return_qa,
             )
             masked_fracs.append(float(t_info["masked_frac"]))
             rejected_fracs.append(float(t_info["rejected_frac"]))
             tile_n_angles.append(int(t_info["n_angles"]))
             tile_shift_max.append(float(t_info["shift_px_med_max"][1]))
             tile_odd_med.append(float(t_info["odd_phase_rms_rad_min_med_max"][1]))
+            if return_qa and "qa" in t_info:
+                tile_qa_list.append(t_info["qa"])
             uncovered_total += int(t_info["uncovered_px"])
 
             core = tile_coadd[off_y : off_y + (y1 - y0), off_x : off_x + (x1 - x0)]
@@ -702,6 +707,33 @@ def _coadd_channel_tiled(
         ],
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }
+    if return_qa and tile_qa_list:
+        ny, nx = len(y_tiles), len(x_tiles)
+        min_r = min(len(q["k_cyc_per_px"]) for q in tile_qa_list)
+        k_cyc = tile_qa_list[0]["k_cyc_per_px"][:min_r]
+        q_rad_mean = np.mean([np.asarray(q["q_radial"], dtype=np.float64)[:, :min_r] for q in tile_qa_list], axis=0)
+        med_frc_mean = np.mean([np.asarray(q["med_frc_radial"], dtype=np.float64)[:min_r] for q in tile_qa_list], axis=0)
+        frc_sc_mean = np.mean([np.asarray(q["frc_scores"], dtype=np.float64) for q in tile_qa_list], axis=0)
+        rej_pf_mean = np.mean([np.asarray(q["rejected_frac_per_frame"], dtype=np.float64) for q in tile_qa_list], axis=0)
+        odd_med_pf = np.median([np.asarray(q["odd_phase_rms_rad"], dtype=np.float64) for q in tile_qa_list], axis=0)
+        dx_med_pf = np.median([np.asarray(q["dx_px"], dtype=np.float64) for q in tile_qa_list], axis=0)
+        dy_med_pf = np.median([np.asarray(q["dy_px"], dtype=np.float64) for q in tile_qa_list], axis=0)
+        info["qa"] = {
+            "t_low": [round(float(x), 4) for x in t_low_global],
+            "sig": [round(float(x), 7) for x in sig_global],
+            "frc_scores": [round(float(x), 4) for x in frc_sc_mean],
+            "dx_px": [round(float(x), 4) for x in dx_med_pf],
+            "dy_px": [round(float(x), 4) for x in dy_med_pf],
+            "odd_phase_rms_rad": [round(float(x), 5) for x in odd_med_pf],
+            "rejected_frac_per_frame": [round(float(x), 6) for x in rej_pf_mean],
+            "k_cyc_per_px": [round(float(x), 5) for x in k_cyc],
+            "q_radial": [[round(float(v), 4) for v in row] for row in q_rad_mean],
+            "med_frc_radial": [round(float(x), 4) for x in med_frc_mean],
+            "tile_grid_n_angles": np.asarray(tile_n_angles, dtype=int).reshape(ny, nx).tolist(),
+            "tile_grid_shift_max_px": np.round(np.asarray(tile_shift_max, dtype=np.float64), 4).reshape(ny, nx).tolist(),
+            "tile_grid_rejected_frac": np.round(np.asarray(rejected_fracs, dtype=np.float64), 6).reshape(ny, nx).tolist(),
+            "tile_grid_odd_phase_rad": np.round(np.asarray(tile_odd_med, dtype=np.float64), 5).reshape(ny, nx).tolist(),
+        }
     return coadd.astype(np.float32), info
 
 
@@ -723,6 +755,7 @@ def cross_frc_proper_coadd_tiled(
     phase_mode: str = "none",
     shift_scope: str = "tile",
     max_shift: float = 8.0,
+    return_qa: bool = False,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Run isoplanatic tiled Cross-Power Proper Coaddition on an in-memory `(N, H, W)` or `(N, C, H, W)` stack."""
     with _FrameSource(np.asarray(cube, dtype=np.float32)) as src:
@@ -744,6 +777,7 @@ def cross_frc_proper_coadd_tiled(
             phase_mode=phase_mode,
             shift_scope=shift_scope,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
 
 
@@ -765,6 +799,7 @@ def cross_frc_proper_coadd_files(
     phase_mode: str = "none",
     shift_scope: str = "tile",
     max_shift: float = 8.0,
+    return_qa: bool = False,
 ) -> Tuple[np.ndarray, Dict[str, Any], Optional[Any]]:
     """Stream aligned FITS or `.npy` files directly from disk via isoplanatic tiling.
 
@@ -792,6 +827,7 @@ def cross_frc_proper_coadd_files(
                     mask_zero_borders=mask_zero_borders,
                     phase_mode=phase_mode,
                     max_shift=max_shift,
+                    return_qa=return_qa,
                 )
                 return coadd, info, header
             out_c = []
@@ -811,6 +847,7 @@ def cross_frc_proper_coadd_files(
                     mask_zero_borders=mask_zero_borders,
                     phase_mode=phase_mode,
                     max_shift=max_shift,
+                    return_qa=return_qa,
                 )
                 out_c.append(c_img)
                 ch_infos[f"ch{ch}"] = c_info
@@ -844,6 +881,7 @@ def cross_frc_proper_coadd_files(
             phase_mode=phase_mode,
             shift_scope=shift_scope,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
         return coadd, info, header
 
@@ -866,6 +904,7 @@ def _run_source_tiled(
     phase_mode: str = "none",
     shift_scope: str = "tile",
     max_shift: float = 8.0,
+    return_qa: bool = False,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     if not src.is_multichannel:
         return _coadd_channel_tiled(
@@ -887,6 +926,7 @@ def _run_source_tiled(
             phase_mode=phase_mode,
             shift_scope=shift_scope,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
 
     t0 = time.perf_counter()
@@ -912,6 +952,7 @@ def _run_source_tiled(
             phase_mode=phase_mode,
             shift_scope=shift_scope,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
         out_c.append(c_img)
         ch_infos[f"ch{ch}"] = c_info

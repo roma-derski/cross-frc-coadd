@@ -121,6 +121,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Tile stitching mode: 'cosine' (raised-cosine w_A+w_B=1) or 'hard' (discard margin only).",
     )
     parser.add_argument(
+        "--qa-report",
+        type=Path,
+        default=None,
+        help="Optional PNG/PDF path to render a 2x2 diagnostic QA sheet (requires matplotlib).",
+    )
+    parser.add_argument(
         "--no-pedestal",
         action="store_true",
         help="Do not restore the median sky pedestal/background model to the coadded output.",
@@ -128,10 +134,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _strip_qa(obj: object) -> object:
+    if isinstance(obj, dict):
+        return {k: _strip_qa(v) for k, v in obj.items() if k != "qa"}
+    return obj
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     tile_arg = "auto" if args.tile_size.lower() == "auto" else int(args.tile_size)
     n_angles_arg = "auto" if args.n_angles.lower() == "auto" else int(args.n_angles)
+    want_qa = args.qa_report is not None
     coadd, info, header = cross_frc_proper_coadd_files(
         args.inputs,
         tile_size=tile_arg,
@@ -149,12 +162,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         phase_mode=args.phase_mode,
         shift_scope=args.shift_scope,
         max_shift=args.max_shift,
+        return_qa=want_qa,
     )
     _save_output(args.output, coadd, header)
+    if args.qa_report is not None:
+        from .qa import generate_qa_report
+
+        generate_qa_report(info, args.qa_report)
     if args.json is not None:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(info, indent=2), encoding="utf-8")
-    print(json.dumps(info, indent=2))
+    print(json.dumps(_strip_qa(info), indent=2))
     return 0
 
 

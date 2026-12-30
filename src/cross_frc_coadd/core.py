@@ -371,6 +371,7 @@ def cross_frc_proper_coadd_2d(
     fixed_t_low: Optional[np.ndarray] = None,
     skip_bg_subtraction: bool = False,
     fft_dtype: str = "float64",
+    return_qa: bool = False,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Run blind Leave-One-Out Cross-Power Proper Coaddition on a `(N, H, W)` stack.
 
@@ -504,6 +505,11 @@ def cross_frc_proper_coadd_2d(
         t_rel=fixed_t_low,
         reject_sigma=reject_sigma,
         reject_grad_scale=reject_grad_scale,
+    )
+    per_frame_rej = (
+        [round(float(np.mean(vmask[i] & ~keep_mask[i])), 6) for i in range(nf)]
+        if return_qa
+        else None
     )
 
     if auto_sig and prep_info["rejected_frac"] > 0.0:
@@ -661,6 +667,28 @@ def cross_frc_proper_coadd_2d(
     }
     if aniso_diag is not None:
         info["anisotropy_diag"] = aniso_diag
+    if return_qa:
+        k_max = min(H, W) // 2
+        bin_step = max(3, min(H, W) // 64)
+        bin_edges = np.arange(0, k_max + bin_step, bin_step, dtype=np.float64)
+        k_cyc = (0.5 * (bin_edges[:-1] + bin_edges[1:])) / float(min(H, W))
+        q_rad = np.mean(q_prev, axis=2) / np.maximum(t_low[:, None], 1e-6)
+        qa_dict: Dict[str, Any] = {
+            "t_low": [round(float(x), 4) for x in t_low],
+            "sig": [round(float(x), 7) for x in sig],
+            "frc_scores": [round(float(x), 4) for x in frc_scores],
+            "dx_px": [round(float(x), 4) for x in dx],
+            "dy_px": [round(float(x), 4) for x in dy],
+            "odd_phase_rms_rad": [round(float(x), 5) for x in odd_rms],
+            "rejected_frac_per_frame": per_frame_rej if per_frame_rej is not None else [0.0] * nf,
+            "k_cyc_per_px": [round(float(x), 5) for x in k_cyc],
+            "q_radial": [[round(float(v), 4) for v in row] for row in q_rad],
+            "med_frc_radial": [round(float(x), 4) for x in med_frc_r],
+        }
+        if n_angles_resolved > 1:
+            q_ang_std = np.std(q_prev / np.maximum(t_low[:, None, None], 1e-6), axis=2)
+            qa_dict["q_angular_std_med"] = [round(float(x), 4) for x in np.median(q_ang_std, axis=0)]
+        info["qa"] = qa_dict
     if return_weights:
         info["q_2d"] = q_2d.astype(np.float64)
         info["t_low"] = t_low
@@ -689,6 +717,7 @@ def cross_frc_proper_coadd(
     overlap: int = 128,
     guard_px: int = 48,
     blend_mode: str = "cosine",
+    return_qa: bool = False,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Run blind Leave-One-Out Cross-Power Proper Coaddition on `(N, H, W)` or `(N, C, H, W)` stacks."""
     arr = np.asarray(cube, dtype=np.float32)
@@ -723,6 +752,7 @@ def cross_frc_proper_coadd(
             phase_mode=phase_mode,
             shift_scope=shift_scope,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
 
     if arr.ndim == 3:
@@ -739,6 +769,7 @@ def cross_frc_proper_coadd(
             mask_zero_borders=mask_zero_borders,
             phase_mode=phase_mode,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
 
     n_ch = arr.shape[1]
@@ -760,6 +791,7 @@ def cross_frc_proper_coadd(
             mask_zero_borders=mask_zero_borders,
             phase_mode=phase_mode,
             max_shift=max_shift,
+            return_qa=return_qa,
         )
         out_c.append(c_img)
         ch_infos[f"ch{c}"] = c_info

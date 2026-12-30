@@ -20,12 +20,13 @@ from .preprocessing import (
     reject_and_inpaint_stack,
     subtract_stack_backgrounds,
 )
+from .qa import generate_qa_report
 from .tiling import (
     cross_frc_proper_coadd_files,
     cross_frc_proper_coadd_tiled,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
@@ -42,6 +43,7 @@ __all__ = [
     "estimate_stack_noise_sigmas",
     "estimate_subpixel_shifts",
     "fit_stack_backgrounds",
+    "generate_qa_report",
     "reject_and_inpaint_stack",
     "subtract_stack_backgrounds",
 ]

@@ -1,8 +1,8 @@
-name: Tests
+name: Tests and Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 jobs:
@@ -22,3 +22,16 @@ jobs:
         run: pytest -v
       - name: Verify RNAAS manuscript compliance
         run: python paper/check_rnaas_wordcount.py
+
+  build-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*

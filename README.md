@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25722882.svg)](https://doi.org/10.5281/zenodo.25722882)
 
-`cross-frc-coadd` implements **Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power** for registered astronomical exposures. The frozen `v0.1.1` release on `main` accompanies the *Research Notes of the AAS* (*RNAAS*) manuscript in [`paper/ms_rnaas.tex`](paper/ms_rnaas.tex); the `develop` branch (`v0.3.0`) consolidates Phase 1 (streaming isoplanatic tiling and seeing-aware preprocessing) and Phase 2 (complex cross-power phase alignment, cubic odd-phase coma conjugation, and automatic directional anisotropy selection).
+`cross-frc-coadd` implements **Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power** for registered astronomical exposures. The frozen `v0.1.1` release on `main` accompanies the *Research Notes of the AAS* (*RNAAS*) manuscript in [`paper/ms_rnaas.tex`](paper/ms_rnaas.tex); the development line (`v0.4.0`) adds streaming isoplanatic tiling, seeing-aware outlier screening, complex cross-power phase alignment, automatic directional anisotropy selection, `--qa-report` diagnostic sheets, public NASA/IPAC ZTF and confocal fluorescence benchmarks, PyPI publishing workflows, and Siril 1.4+ integration.
 
 ## Overview
 
@@ -58,8 +58,8 @@ coadd_fits, info_fits, header = cross_frc_proper_coadd_files(
 Combine aligned FITS frames (or a `.npy` stack):
 
 ```bash
-# Default adaptive mode (auto anisotropy, auto tiling for images > 1024 px)
-cross-frc-coadd frame_*.fits -o coadd.fits --json coadd_meta.json
+# Default adaptive mode (auto anisotropy, auto tiling for images > 1024 px) with diagnostic QA sheet
+cross-frc-coadd frame_*.fits -o coadd.fits --json coadd_meta.json --qa-report coadd_qa.png
 
 # Seeing-aware outlier rejection + 2D linear sky alignment + sub-pixel Fourier shift alignment
 cross-frc-coadd frame_*.fits -o coadd.fits --reject-sigma 4.5 --bg-order 1 --phase-mode shift
@@ -78,10 +78,11 @@ cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
 | `--reject-sigma` | `None` | Opt-in seeing-aware pre-FFT outlier rejection threshold in $\sigma$ units (recommended: `4.5`). |
 | `--phase-mode` | `none` | Complex cross-power alignment: `none`, `shift` (star-free sub-pixel shifts), or `complex` (shift + cubic coma/trefoil). |
 | `--shift-scope` | `tile` | Sub-pixel shift scope in tiled mode: `tile` (local shifts anchored to `median = 0`) or `global`. |
+| `--qa-report` | `None` | Optional PNG/PDF path to render a 2×2 diagnostic QA sheet (requires `matplotlib`). |
 
 ## Reproducing the benchmarks and *RNAAS* figure
 
-1. Run the full unit test suite (15 tests covering `v0.1.1`, Phase 1 tiling/preprocessing, and Phase 2 complex phase/auto-anisotropy):
+1. Run the full unit test suite (18 tests covering `v0.1.1`, Phase 1 tiling/preprocessing, Phase 2 complex phase/auto-anisotropy, and Phase 3 QA reports/integrations):
    ```bash
    pytest -v
    ```
@@ -94,7 +95,12 @@ cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
    python benchmarks/04_phase1_tiling_and_rejection_bench.py
    python benchmarks/05_phase2_complex_phase_and_auto_aniso_bench.py
    ```
-4. Rebuild *RNAAS* Figure 1 (`paper/fig1_cross_frc_coadd.pdf` and `paper/fig1_cross_frc_coadd.png`) and audit *RNAAS* compliance:
+4. Run the public NASA/IPAC ZTF M51 archival benchmark (`40` real `zr` epochs, `20/20` split halves) and the public Allen Institute confocal fluorescence microscopy benchmark (requires `astropy` and `Pillow`):
+   ```bash
+   python benchmarks/06_public_ztf_m51_benchmark.py
+   python benchmarks/07_public_microscopy_benchmark.py
+   ```
+5. Rebuild *RNAAS* Figure 1 (`paper/fig1_cross_frc_coadd.pdf` and `paper/fig1_cross_frc_coadd.png`) and audit *RNAAS* compliance:
    ```bash
    python benchmarks/build_rnaas_figure.py
    python paper/check_rnaas_wordcount.py
@@ -115,8 +121,15 @@ cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
 | Real sky: M33 `2×` CFA quartiles (`53/53`, tiled `auto`) | `CPS_6" = 1.260×`, `FRC_0.50 = 8.94″`, `FRC_0.143 = 5.81″` | Equal `9.18″ / 5.91″`; FWHM-only `9.78″`; LF noise `-0.1%` |
 | Real sky: M33 `1×` per-frame (`53/53`, `auto` + `--reject-sigma 4.5`) | `CPS_8" = 1.568×`, `FRC_0.143 = 6.58″` (`-31.6%`) | Naive clipping collapses to `1.057×` / `9.61″`; FBA adds `+45.3%` HF noise |
 | Real sky: M31 steady null control (`96/96`, `auto`) | Selects `n_angles=1` on R/G/B; HF noise `-2.2%`, `SNRg = 1.02` | FBA inflates HF noise by `+22.6%` |
+| Public archive: NASA/IPAC ZTF M51 (`40` epochs, `20/20`) | `CPS_2.5" = 1.248×`, `W50" = 2.55″`, LF/HF `-40.8% / -41.2%` | Beats ZTF-header FWHM-ZO (`1.148×`, `2.68″`); naive clip widens stars to `2.80″`; FBA adds `+32.4%` HF noise |
+| Cross-domain: Allen Institute `cells3d` confocal (`N = 24`) | `FineSNR = 5.49` (Z-defocus) / `5.90` (vibration + drift) | `3.46×` / `2.48×` equal; `2.09×` / `1.52×` FBA (`Pearson r = 0.942` / `0.959`) |
 
-See [`ROADMAP.md`](ROADMAP.md) for Phase 3 (public ZTF/DECam archival benchmarks, `--qa-report`, PyPI release, and Siril 1.4+ script) and Phase 4 (*PASP*/*Astronomy & Computing* manuscript) plans.
+## Practitioner integrations and examples
+
+- **Siril 1.4+ (`sirilpy`) integration:** [`integrations/siril/cross_frc_coadd_siril.py`](integrations/siril/cross_frc_coadd_siril.py) (see [`integrations/siril/README.md`](integrations/siril/README.md)).
+- **Two-stage `m25-biharmonic-stack` -> `cross-frc-coadd` pipeline:** [`examples/two_stage_biharmonic_cross_frc.py`](examples/two_stage_biharmonic_cross_frc.py).
+
+See [`ROADMAP.md`](ROADMAP.md) for Phase 4 (*PASP*/*Astronomy & Computing* manuscript and JOSS/PyPI release) plans.
 
 ## Citation and Zenodo archive
 

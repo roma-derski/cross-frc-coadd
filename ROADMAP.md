@@ -24,17 +24,19 @@ This roadmap tracks post-*RNAAS* development toward a full peer-reviewed methods
   3. `shift_scope="tile"` (local per-tile shifts anchored to `median=0`) is locked as default for tiled phase alignment after beating `shift_scope="global"` on both synthetic corner distortion (`+4.8%` corner SNR) and real M33 `2x` (`CPS_6"` `1.146`/`1.198` vs. `1.053`).
   4. Uneven `10×` variance-disparity multi-night stacks (`N = 4, 6`) retain `92.6%–100.7%` of Oracle (`DC = 0.987–0.988`) while inverse-variance falls to `75.8%–76.7%`.
 
-## Phase 3 (`v0.4.0`) — Public archival benchmarks, PyPI release, and practitioner tools
+## Phase 3 (`v0.4.0`) — Complete on `feat/phase3-benchmarks-qa-packaging`
 
-1. **Public survey benchmark (fully reproducible from open archives):**
-   - Build a self-contained benchmark downloading public multi-epoch **ZTF** (IRSA) or **DECam / Legacy Surveys** cutouts spanning variable seeing, airmass, trails/cosmic rays, and crowded/nebular fields.
-   - Include a dedicated **variable-seeing outlier-rejection ablation** (naive sigma-clipping vs. seeing-aware gradient + flux-conservation screening) alongside Equal, Inverse-Variance, FBA, Star-FWHM Zackay & Ofek, and Tiled/Complex Cross-FRC.
-   - Add one public cross-domain benchmark (low-SNR fluorescence microscopy or burst photography) quantifying Cross-FRC vs. FBA outside astronomy.
-2. **Diagnostic QA report (`--qa-report`):**
-   - Generate a compact PNG/JSON diagnostic sheet showing per-frame $\hat{T}_i$, $\sigma_i$, radial/2D $\hat{q}_i(k, \theta)$, sub-pixel shifts `(dx_i, dy_i)`, odd-phase coma scores, and rejection maps.
-3. **Distribution and workflow integration:**
-   - Publish `cross-frc-coadd` on **PyPI** via GitHub Actions trusted publishing.
-   - Ship a Siril 1.4+ Python integration script and a two-stage example chaining `m25-biharmonic-stack` (per seeing stratum) into `cross-frc-coadd` (across strata).
+1. **Public survey benchmark (reproducible from NASA/IPAC IRSA ZTF):**
+   - `benchmarks/06_public_ztf_m51_benchmark.py` (`benchmarks/results/public_ztf_m51_metrics.json`): Downloads 40 public ZTF `zr` science cutouts of **M51** (`field=757, ccdid=7, qid=2`, seeing `1.41"`–`3.92"`), registers onto a common tangent WCS grid, and benchmarks 9 methods on strictly disjoint `20/20` split halves.
+   - Blind Cross-FRC beats every baseline including ZTF's own `SEEING + MAGZP` header-guided Zackay & Ofek (`CPS_2.5" = 1.248` vs. `1.148`, `W50" = 2.55"` vs. `2.68"`, `LF/HF = -40.8% / -41.2%` vs. FBA `+32.4%` HF noise) while recovering `MAGZP` throughput at Spearman $\rho = 0.865$ and `-SEEING` at $\rho = 0.841$.
+   - Variable-seeing rejection ablation on real ZTF frames confirms naive clipping (`grad_scale=0.0`) clips `0.648%` of pixels and bloats stars (`2.55" -> 2.80"`, peak ratio `0.964`), whereas seeing-aware rejection (`reject_sigma=4.5, grad_scale=0.5`) clips only `0.0017%` and preserves `W50" = 2.55"` and `1.000` peak photometry.
+2. **Public cross-domain fluorescence microscopy benchmark:**
+   - `benchmarks/07_public_microscopy_benchmark.py` (`benchmarks/results/public_microscopy_metrics.json`): Uses the CC-0 Allen Institute for Cell Science 3D HeLa confocal membrane Z-stack (`cells3d.tif`, pure Pillow readable). Cross-FRC achieves `3.46×` equal (`2.09×` FBA) fine-band SNR under real optical Z-defocus and Poisson-Gaussian noise (`5.490` vs. `1.586` / `2.632`, `NRMSE = 0.3365`), and `5.905` (`2.48×` equal, `1.52×` FBA, `Pearson r = 0.9591`) with 1D stage vibration and sub-pixel drift (`n_angles="auto"` selects `1` and `6` respectively without tuning).
+3. **Diagnostic QA report (`--qa-report`):**
+   - Added `qa.py` (`generate_qa_report`) and `return_qa=True` across `core.py`, `tiling.py`, and `cli.py`, rendering a 2×2 PNG/PDF sheet of per-frame photometry/noise/sharpness, radial OTF transfer curves and Cross-FRC cutoff, astrometric shifts and odd-phase coma RMS, and outlier rejection or spatial tile diagnostics.
+4. **Distribution and workflow integration:**
+   - Added PyPI Trusted Publishing workflow (`.github/workflows/publish.yml`) and package build/twine checks in `.github/workflows/ci.yml`.
+   - Added Siril 1.4+ Python script (`integrations/siril/cross_frc_coadd_siril.py` + `README.md`) and two-stage example chaining `m25-biharmonic-stack` into `cross-frc-coadd` (`examples/two_stage_biharmonic_cross_frc.py`).
 
 ## Phase 4 (`v1.0.0`) — Full peer-reviewed publication
 

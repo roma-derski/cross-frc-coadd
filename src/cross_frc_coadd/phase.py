@@ -366,6 +366,11 @@ def estimate_odd_phase_model(
 
     screen = np.zeros((nf, H, W // 2 + 1), dtype=np.float32)
     for i in range(nf):
+        # Smooth dead-zone gate: leave symmetric frames (cubic odd-phase RMS <= 0.025 rad)
+        # untouched so complex mode never injects phase jitter on zero-coma stacks.
+        frame_gate = float(np.clip((odd_rms[i] - 0.025) / 0.015, 0.0, 1.0))
+        if frame_gate <= 0.0:
+            continue
         c0, c1, c2, c3 = coeffs_all[i, 2], coeffs_all[i, 3], coeffs_all[i, 4], coeffs_all[i, 5]
         # Include linear residual (a1, a2) jointly with cubic Zernike terms so coma centroid aligns cleanly
         phi_full = (
@@ -376,7 +381,7 @@ def estimate_odd_phase_model(
             + c2 * B4_full
             + c3 * B5_full
         )
-        screen[i] = np.clip(taper * phi_full, -1.5, 1.5).astype(np.float32)
+        screen[i] = np.clip((frame_gate * taper) * phi_full, -1.5, 1.5).astype(np.float32)
 
     return odd_rms, cubic_coeffs, screen
 
@@ -388,9 +393,10 @@ def detect_anisotropy_n_angles(
     W: int,
     frc_floor: float = 0.03,
     n_test_angles: int = 6,
-    z_thresh: float = 5.0,
-    chi2_thresh: float = 6.0,
+    z_thresh: float = 35.0,
+    chi2_thresh: float = 2.2,
     rms_ang_thresh: float = 0.22,
+    min_good_bins: int = 10,
 ) -> Tuple[int, Dict[str, Any]]:
     """Decide automatically between `n_angles=1` (isotropic) and `n_angles=6` (directional).
 
@@ -487,7 +493,7 @@ def detect_anisotropy_n_angles(
     )
     good_rings = np.where(ring_ok)[0]
     diag["n_good_bins"] = int(len(good_rings))
-    if len(good_rings) < 2:
+    if len(good_rings) < min_good_bins:
         diag["reason"] = "insufficient_wedge_snr_bins"
         return 1, diag
 

@@ -16,8 +16,8 @@
         "odd_phase_med_rad": 0.0023
       },
       "phase_complex": {
-        "fine_snr": 2.8232,
-        "pct_of_oracle": 94.54,
+        "fine_snr": 2.8236,
+        "pct_of_oracle": 94.56,
         "shift_err_rms_px": 0.0206,
         "odd_phase_med_rad": 0.0023
       }
@@ -38,7 +38,7 @@
         "odd_phase_med_rad": 0.0018
       },
       "phase_complex": {
-        "fine_snr": 2.806,
+        "fine_snr": 2.8061,
         "pct_of_oracle": 95.15,
         "shift_err_rms_px": 0.0195,
         "odd_phase_med_rad": 0.0018
@@ -68,8 +68,8 @@
         ]
       },
       "phase_complex": {
-        "fine_snr": 2.7541,
-        "pct_of_oracle": 95.39,
+        "fine_snr": 2.7547,
+        "pct_of_oracle": 95.41,
         "odd_phase_min_med_max_rad": [
           0.0018,
           0.0692,
@@ -92,9 +92,9 @@
         "odd_phase_med_rad": 0.0058
       },
       "phase_complex": {
-        "fine_snr": 2.3212,
-        "pct_of_oracle": 99.97,
-        "residual_noise_std": 0.011232,
+        "fine_snr": 2.3219,
+        "pct_of_oracle": 100.0,
+        "residual_noise_std": 0.011231,
         "odd_phase_med_rad": 0.0058
       }
     }
@@ -109,28 +109,28 @@
       "center_snr": 2.9838,
       "seam_grad_ratio": 0.9311,
       "tile_shift_max_px": 0.0,
-      "elapsed_s": 6.81
+      "elapsed_s": 6.58
     },
     "tiled_shift_global": {
       "corner_snr": 2.8079,
       "center_snr": 3.0653,
       "seam_grad_ratio": 0.9028,
       "tile_shift_max_px": 0.3218,
-      "elapsed_s": 9.09
+      "elapsed_s": 8.91
     },
     "tiled_shift_tile": {
       "corner_snr": 2.9422,
       "center_snr": 3.0617,
       "seam_grad_ratio": 0.9146,
       "tile_shift_max_px": 0.5337,
-      "elapsed_s": 18.24
+      "elapsed_s": 18.21
     },
     "tiled_complex_tile": {
-      "corner_snr": 2.9426,
-      "center_snr": 3.0618,
-      "seam_grad_ratio": 0.9156,
+      "corner_snr": 2.9422,
+      "center_snr": 3.0617,
+      "seam_grad_ratio": 0.9146,
       "tile_shift_max_px": 0.5337,
-      "elapsed_s": 21.03
+      "elapsed_s": 20.42
     }
   },
   "ablation_d_auto_anisotropy": {
@@ -162,10 +162,10 @@
     },
     "low_snr_small_frame": {
       "selected_n_angles": 1,
-      "reason": "isotropic_confirmed",
-      "z_aniso": 27.92,
-      "chi2_red": 2.396,
-      "rms_ang": 0.6143,
+      "reason": "insufficient_wedge_snr_bins",
+      "z_aniso": 0.0,
+      "chi2_red": 0.0,
+      "rms_ang": 0.0,
       "n_good_bins": 8
     }
   },

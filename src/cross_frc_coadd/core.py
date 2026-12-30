@@ -480,13 +480,15 @@ def cross_frc_proper_coadd_2d(
             dx, dy = estimate_subpixel_shifts(F_sh_win, inv_v, H, W, frc_floor=frc_floor, max_shift=max_shift)
             del F_sh_win, f_for_shift
 
-        # Only apply sub-pixel shifts when meaningful misregistration (>= 0.10 px) is detected,
-        # avoiding unnecessary estimator jitter on already astrometrically aligned stacks.
-        if float(np.max(np.hypot(dx, dy))) >= 0.10:
+        # Only apply sub-pixel shifts when meaningful misregistration is detected
+        # (max >= 0.15 px or median >= 0.08 px), avoiding extreme-value estimator jitter
+        # on large already-registered stacks while catching single-frame or systematic drift.
+        r_sh = np.hypot(dx, dy)
+        if float(np.max(r_sh)) >= 0.15 or float(np.median(r_sh)) >= 0.08:
             frames_tmp, _, _ = reject_and_inpaint_stack(
                 frames, vmask, sig=sig, t_rel=fixed_t_low, reject_sigma=None
             )
-            frames = apply_fourier_shifts_spatial(frames_tmp, dx, dy, min_shift_px=0.05, pad_px=16)
+            frames = apply_fourier_shifts_spatial(frames_tmp, dx, dy, min_shift_px=0.06, pad_px=16)
             del frames_tmp
             if auto_sig:
                 sig = estimate_stack_noise_sigmas(frames, t_rel=fixed_t_low, valid_mask=vmask)

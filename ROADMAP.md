@@ -24,7 +24,7 @@ This roadmap tracks post-*RNAAS* development toward a full peer-reviewed methods
   3. `shift_scope="tile"` (local per-tile shifts anchored to `median=0`) is locked as default for tiled phase alignment after beating `shift_scope="global"` on both synthetic corner distortion (`+4.8%` corner SNR) and real M33 `2x` (`CPS_6"` `1.146`/`1.198` vs. `1.053`).
   4. Uneven `10×` variance-disparity multi-night stacks (`N = 4, 6`) retain `92.6%–100.7%` of Oracle (`DC = 0.987–0.988`) while inverse-variance falls to `75.8%–76.7%`.
 
-## Phase 3 (`v0.4.0`) — Complete on `feat/phase3-benchmarks-qa-packaging`
+## Phase 3 (`v0.4.0`) — Complete (consolidated on `develop`)
 
 1. **Public survey benchmark (reproducible from NASA/IPAC IRSA ZTF):**
    - `benchmarks/06_public_ztf_m51_benchmark.py` (`benchmarks/results/public_ztf_m51_metrics.json`): Downloads 40 public ZTF `zr` science cutouts of **M51** (`field=757, ccdid=7, qid=2`, seeing `1.41"`–`3.92"`), registers onto a common tangent WCS grid, and benchmarks 9 methods on strictly disjoint `20/20` split halves.

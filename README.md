@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25722882.svg)](https://doi.org/10.5281/zenodo.25722882)
 
-`cross-frc-coadd` implements **Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power** for registered astronomical exposures. It accompanies the *Research Notes of the AAS* (*RNAAS*) manuscript in [`paper/ms_rnaas.tex`](paper/ms_rnaas.tex).
+`cross-frc-coadd` implements **Blind PSF-Free Proper Coaddition via Leave-One-Out Fourier Cross-Power** for registered astronomical exposures. The frozen `v0.1.1` release on `main` accompanies the *Research Notes of the AAS* (*RNAAS*) manuscript in [`paper/ms_rnaas.tex`](paper/ms_rnaas.tex); the `develop` branch (`v0.3.0`) consolidates Phase 1 (streaming isoplanatic tiling and seeing-aware preprocessing) and Phase 2 (complex cross-power phase alignment, cubic odd-phase coma conjugation, and automatic directional anisotropy selection).
 
 ## Overview
 
@@ -10,9 +10,11 @@ Optimal background-limited image coaddition (Zackay & Ofek 2017b) weights each f
 
 - **Zero additive noise-power bias:** Uses leave-one-out real Fourier cross-power against the remaining $N - 1$ frames instead of magnitude-squared Fourier Burst Accumulation ($|F_i|^p$).
 - **Exact finite-$N$ debiasing:** Corrects $O(1/N)$ leave-one-out shrinkage down to $N = 3$ nights or strata.
-- **Isotropic (`n_angles=1`) and directional (`n_angles=6`) modes:** Captures 2D anisotropic optical transfer functions (OTFs) to recover sharp cross-axis detail from 1D guiding trails.
+- **Automatic directional anisotropy selection (`n_angles="auto"`):** Selects radial (`1`) or 6-wedge (`6`) transfer weighting automatically using an $N$-invariant Cross-FRC angular variance gate plus high-$k$ wedge-sufficiency check.
 - **Dither-invariant noise estimation:** Computes $\sigma_i^2$ from $2\times2$-blocked, high-pass-filtered leave-one-out residuals on the quietest 45% of high-pass background pixels, eliminating $4\times$–$5\times$ sub-pixel dither-phase variance swings from single-frame $3\times3$ Laplacians.
-- **White output noise and median-frame photometry:** Applies Zackay & Ofek (2017b) normalization with low-frequency throughput anchored to unit median.
+- **Streaming isoplanatic tiling (`tile_size="auto"`):** Processes arbitrarily large FITS or `.npy` stacks in two streaming passes with global photometric, sky, and noise anchors, `next_fast_len` multi-threaded FFTs, and partition-of-unity raised-cosine (`w_A + w_B = 1`) tile blending.
+- **Automatic masking and seeing-aware outlier screening:** Automatically masks non-finite pixels and border-connected zero strips, supports opt-in 2D sky polynomials (`--bg-order 1|2`), and provides opt-in gradient- and flux-conservation-protected pre-FFT outlier rejection (`--reject-sigma 4.5`) that removes satellite trails and cosmic rays without clipping sharp star cores under variable seeing.
+- **Complex cross-power phase alignment and coma diagnostics (`--phase-mode`):** Recovers star-free sub-pixel shifts (`shift`, `0.020 px` RMS accuracy) and low-order odd Fourier coma/trefoil phase (`complex`) with smooth dead-zones so already-aligned, zero-coma stacks stay untouched. Every run reports the zero-noise-biased cubic odd-phase diagnostic `odd_phase_rms_rad_min_med_max`.
 
 ## Installation
 
@@ -34,13 +36,21 @@ pip install -e ".[dev]"
 
 ```python
 import numpy as np
-from cross_frc_coadd import cross_frc_proper_coadd
+from cross_frc_coadd import cross_frc_proper_coadd, cross_frc_proper_coadd_files
 
-# `cube` has shape (N, H, W) for grayscale or (N, C, H, W) for multi-channel data (N >= 3)
-coadd, info = cross_frc_proper_coadd(cube, n_angles=1)
+# `cube` has shape (N, H, W) for grayscale or (N, C, H, W) for multi-channel data (N >= 3).
+# Defaults: n_angles="auto", tile_size="auto", phase_mode="none".
+coadd, info = cross_frc_proper_coadd(cube)
 
-# Use 6 periodic wedges for stacks containing directional 1D guiding trails
-coadd_2d, info_2d = cross_frc_proper_coadd(cube, n_angles=6)
+# Stream large FITS frames from disk with seeing-aware trail rejection and local sub-pixel alignment
+coadd_fits, info_fits, header = cross_frc_proper_coadd_files(
+    ["frame_01.fits", "frame_02.fits", "frame_03.fits", "frame_04.fits"],
+    tile_size="auto",
+    n_angles="auto",
+    reject_sigma=4.5,
+    phase_mode="shift",
+    shift_scope="tile",
+)
 ```
 
 ### Command-line interface
@@ -48,41 +58,65 @@ coadd_2d, info_2d = cross_frc_proper_coadd(cube, n_angles=6)
 Combine aligned FITS frames (or a `.npy` stack):
 
 ```bash
-cross-frc-coadd frame_*.fits -o coadd.fits --n-angles 1
-cross-frc-coadd frame_*.fits -o coadd_2d.fits --n-angles 6
+# Default adaptive mode (auto anisotropy, auto tiling for images > 1024 px)
+cross-frc-coadd frame_*.fits -o coadd.fits --json coadd_meta.json
+
+# Seeing-aware outlier rejection + 2D linear sky alignment + sub-pixel Fourier shift alignment
+cross-frc-coadd frame_*.fits -o coadd.fits --reject-sigma 4.5 --bg-order 1 --phase-mode shift
+
+# Force classic v0.1.1 monolithic 1D or 2D behavior
+cross-frc-coadd frame_*.fits -o coadd_1d.fits --tile-size 0 --n-angles 1
+cross-frc-coadd frame_*.fits -o coadd_2d.fits --tile-size 0 --n-angles 6
 ```
 
-## Reproducing the manuscript benchmarks and figure
+| CLI option | Default | Description |
+| :--- | :--- | :--- |
+| `--n-angles` | `auto` | Angular wedges on $[0, \pi)$: `auto` (`6` when anisotropic with sufficient wedge bins, otherwise `1`), `1`, or `6`. |
+| `--tile-size` | `auto` | Isoplanatic tile core size: `auto` (monolithic $\le 1024$ px, `1024` px above), `0` (monolithic), or integer $\ge 512$. |
+| `--blend-mode` | `cosine` | Tile stitching: `cosine` (partition-of-unity $w_A + w_B = 1$) or `hard` (guard discard only). |
+| `--bg-order` | `0` | Per-frame sky model: `0` (scalar 25th-percentile pedestal), `1` (2D plane), or `2` (2D quadratic). |
+| `--reject-sigma` | `None` | Opt-in seeing-aware pre-FFT outlier rejection threshold in $\sigma$ units (recommended: `4.5`). |
+| `--phase-mode` | `none` | Complex cross-power alignment: `none`, `shift` (star-free sub-pixel shifts), or `complex` (shift + cubic coma/trefoil). |
+| `--shift-scope` | `tile` | Sub-pixel shift scope in tiled mode: `tile` (local shifts anchored to `median = 0`) or `global`. |
 
-The repository includes the standalone 5-regime synthetic ground-truth benchmark, the archived real-sky M33/M31 split-half metrics, the figure builder, and the *RNAAS* manuscript bundle:
+## Reproducing the benchmarks and *RNAAS* figure
 
-1. Run the unit tests:
+1. Run the full unit test suite (15 tests covering `v0.1.1`, Phase 1 tiling/preprocessing, and Phase 2 complex phase/auto-anisotropy):
    ```bash
    pytest -v
    ```
-2. Regenerate the 5-regime synthetic ground-truth benchmark (`benchmarks/results/synthetic_oracle_metrics.json` and `synthetic_plot_arrays.npz`):
+2. Regenerate the *RNAAS* 5-regime synthetic ground-truth benchmark (`benchmarks/results/synthetic_oracle_metrics.json`):
    ```bash
    python benchmarks/synthetic_oracle_bench.py
    ```
-3. Rebuild Figure 1 (`paper/fig1_cross_frc_coadd.pdf` and `paper/fig1_cross_frc_coadd.png`) from the archived synthetic and real-sky benchmark results:
+3. Run the Phase 1 (tiling, seam fidelity, seeing-aware rejection, streaming memory) and Phase 2 (sub-pixel jitter, coma conjugation, tile distortion, auto-anisotropy, uneven $10\times$ multi-night) ablation suites:
+   ```bash
+   python benchmarks/04_phase1_tiling_and_rejection_bench.py
+   python benchmarks/05_phase2_complex_phase_and_auto_aniso_bench.py
+   ```
+4. Rebuild *RNAAS* Figure 1 (`paper/fig1_cross_frc_coadd.pdf` and `paper/fig1_cross_frc_coadd.png`) and audit *RNAAS* compliance:
    ```bash
    python benchmarks/build_rnaas_figure.py
-   ```
-4. Audit *RNAAS* word-count and visual-element compliance:
-   ```bash
    python paper/check_rnaas_wordcount.py
    ```
+
+### Summary of benchmark results
 
 | Regime | Blind Cross-FRC result | Reference comparison |
 | --- | --- | --- |
 | Mixed seeing + extinction (`N = 40`) | `100.0%` of 2D Oracle Fine SNR (`2.643` vs. `2.643`) | `+43.3%` over equal; `0.9994` DC flux ratio (`+10.7%` bias for FWHM-only) |
 | Low-SNR sweep (`0.5×` to `6×` noise) | `99.1%–99.9%` of 2D Oracle (1D); `97.3%–99.9%` (2D) | FBA collapses to `28.2%` (`3.8×` HF noise vs. equal) |
-| 1D guiding trails (`30/40` trailed `6.5×2` px) | `97.4%` of 2D Oracle (`n_angles=6`) | `+3.9%` Fine SNR and `+9.0%` Fine MTF over radial `n_angles=1` |
+| 1D guiding trails (`30/40` trailed `6.5×2` px) | `97.4%` of 2D Oracle (`n_angles=6` / `auto`) | `+3.9%` Fine SNR and `+9.0%` Fine MTF over radial `n_angles=1` |
 | Starless nebula (`0` stars) | `99.5%` of 2D Oracle (`Res_0.5`: `3.37 -> 2.78` px) | `+49.8%` over equal; `+33.3%` over inverse-variance |
-| Small-$N$ multi-night (`N = 4`) | `92.6%` of 2D Oracle | `+25.3%` over equal |
-| Real sky: M33 `2×` CFA quartiles (`53/53`) | `CPS_6" = 1.217×`, `FRC_0.50 = 8.94″` | `3.25×` over FWHM-only (`0.375×`, `9.78″`); equal `9.18″` |
-| Real sky: M33 `1×` per-frame (`53/53`, 2D) | `CPS_8" = 1.556×`, `FRC_0.143 = 6.58″` (`-31.6%`) | LF/HF noise `+0.1% / +2.8%` vs. FBA `+45.3%` HF |
-| Real sky: M31 steady null control (`96/96`) | LF `0.0%`, HF `-1.6%` | FBA inflates HF noise by `+22.6%` |
+| Small-$N$ and uneven $10\times$ multi-night (`N = 4, 6`) | `92.6%–100.7%` of Oracle (`DC = 0.987–0.988`) | Inverse-variance drops to `75.8%–76.7%` |
+| Isoplanatic tiling (`1024×1024`, corner defocus) | `+34.0%` corner SNR over global (`0.041σ` seam diff) | `2.0×–2.2×` cleaner seams than hard tiling; `1.0005` overlap noise ratio |
+| Sub-pixel jitter (`±1.1 px`, `phase_mode="shift"`) | `94.6%` (stars) / `95.2%` (starless) of Aligned Oracle | Lifts from `51.7%` / `73.0%` (`0.020 px` RMS shift error) |
+| Comatic PSFs + $4\times$-noise null (`phase_mode="complex"`) | `95.4%` of Complex Oracle; `100.0%` on null control | Lifts from `81.6%` (`none`) and `91.8%` (`shift`) with zero noise inflation |
+| Real sky: M33 `2×` CFA quartiles (`53/53`, tiled `auto`) | `CPS_6" = 1.260×`, `FRC_0.50 = 8.94″`, `FRC_0.143 = 5.81″` | Equal `9.18″ / 5.91″`; FWHM-only `9.78″`; LF noise `-0.1%` |
+| Real sky: M33 `1×` per-frame (`53/53`, `auto` + `--reject-sigma 4.5`) | `CPS_8" = 1.568×`, `FRC_0.143 = 6.58″` (`-31.6%`) | Naive clipping collapses to `1.057×` / `9.61″`; FBA adds `+45.3%` HF noise |
+| Real sky: M31 steady null control (`96/96`, `auto`) | Selects `n_angles=1` on R/G/B; HF noise `-2.2%`, `SNRg = 1.02` | FBA inflates HF noise by `+22.6%` |
+
+See [`ROADMAP.md`](ROADMAP.md) for Phase 3 (public ZTF/DECam archival benchmarks, `--qa-report`, PyPI release, and Siril 1.4+ script) and Phase 4 (*PASP*/*Astronomy & Computing* manuscript) plans.
 
 ## Citation and Zenodo archive
 

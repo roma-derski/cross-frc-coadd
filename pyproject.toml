@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cross-frc-coadd"
-version = "0.1.1"
+version = "0.3.0"
 description = "Blind PSF-free proper coaddition via leave-one-out Fourier cross-power"
 readme = "README.md"
 license = { file = "LICENSE" }

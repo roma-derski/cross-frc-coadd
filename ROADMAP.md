@@ -2,7 +2,7 @@
 
 This roadmap tracks post-*RNAAS* development toward a full peer-reviewed methods paper (*PASP* / *Astronomy & Computing* / *AJ*) and broad production adoption. It reflects empirical findings from Phase 1 synthetic and real-sky M31/M33 validation.
 
-## Phase 1 (`v0.2.0`) — Complete on `feat/phase1-isoplanatic-tiling`
+## Phase 1 (`v0.2.0`) — Complete (consolidated on `develop`)
 
 - **Streaming isoplanatic tiling (`tiling.py`):** Two-pass disk-streaming engine (`cross_frc_proper_coadd_files`, `cross_frc_proper_coadd_tiled`) with global sky, noise, and throughput anchors, `next_fast_len` multi-threaded FFTs (`workers=-1`), `tile_size="auto"` (`0` for `<= 1024 px`, `1024` above), and partition-of-unity raised-cosine (`w_A + w_B = 1`) blending locked as default.
 - **Automatic masking and opt-in preprocessing (`preprocessing.py`):** Non-finite and border-connected zero-strip masking, opt-in 2D sky polynomials (`bg_order` `0`, `1`, `2`), and opt-in seeing-aware pre-FFT outlier rejection (`reject_sigma` + `5×5` contrast + `7×7` flux-conservation protection).
@@ -12,7 +12,7 @@ This roadmap tracks post-*RNAAS* development toward a full peer-reviewed methods
   3. Keep `tile_size >= 512` (`1024` for `n_angles=6` or `>= 4K` sensors); smaller `288 px` tiles starve high-$k$ angular wedge bins.
   4. **Architecture decision:** Seam/blending math is frozen after `v0.2.0`; further tiling investment has diminishing returns.
 
-## Phase 2 (`v0.3.0`) — Complete on `feat/phase2-complex-phase-and-auto-aniso`
+## Phase 2 (`v0.3.0`) — Complete (consolidated on `develop`)
 
 - **Complex cross-power phase alignment and odd-phase diagnostics (`phase.py`):**
   - `phase_mode="shift"` recovers star-free sub-pixel shifts via FRC-weighted phase correlation + unwrapped linear phase-ramp refinement (`0.020 px` RMS error; lifts `±1.1 px` jitter from `51.7% -> 94.6%` on stars+nebula and `73.0% -> 95.2%` on starless nebula), applies reflect-padded unit-modulus Fourier shifts, and uses a `max >= 0.15 px` or `median >= 0.08 px` dead-zone so already-registered stacks stay at `100.00%` parity.

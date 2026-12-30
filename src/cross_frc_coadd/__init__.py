@@ -25,7 +25,7 @@ from .tiling import (
     cross_frc_proper_coadd_tiled,
 )
 
-__version__ = "0.3.0-dev"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",

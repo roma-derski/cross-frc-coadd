@@ -40,9 +40,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", type=Path, default=None, help="Optional JSON path to save diagnostic metadata.")
     parser.add_argument(
         "--n-angles",
-        type=int,
-        default=1,
-        help="Number of periodic angular wedges on [0, pi) (1 = isotropic radial; 6 = 2D directional).",
+        type=str,
+        default="auto",
+        help="Angular wedges on [0, pi): 'auto' [default: 6 if anisotropic + sufficient bins else 1], 1, or 6.",
     )
     parser.add_argument("--n-iter", type=int, default=3, help="Fixed-point refinement iterations (default: 3).")
     parser.add_argument(
@@ -74,6 +74,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-mask-zero-borders",
         action="store_true",
         help="Disable automatic masking of border-connected exact-zero dither strips.",
+    )
+    parser.add_argument(
+        "--phase-mode",
+        type=str,
+        choices=("none", "shift", "complex"),
+        default="none",
+        help="Complex cross-power phase alignment: 'none' (real only), 'shift' (sub-pixel shift), or 'complex' (shift + cubic coma/trefoil).",
+    )
+    parser.add_argument(
+        "--shift-scope",
+        type=str,
+        choices=("tile", "global"),
+        default="tile",
+        help="Sub-pixel shift estimation scope in tiled mode: 'tile' (local anchored to median=0) or 'global'.",
+    )
+    parser.add_argument(
+        "--max-shift",
+        type=float,
+        default=8.0,
+        help="Maximum shift search radius in pixels for --phase-mode shift/complex (default: 8.0).",
     )
     parser.add_argument(
         "--tile-size",
@@ -111,13 +131,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     tile_arg = "auto" if args.tile_size.lower() == "auto" else int(args.tile_size)
+    n_angles_arg = "auto" if args.n_angles.lower() == "auto" else int(args.n_angles)
     coadd, info, header = cross_frc_proper_coadd_files(
         args.inputs,
         tile_size=tile_arg,
         overlap=args.overlap,
         guard_px=args.guard_px,
         blend_mode=args.blend_mode,
-        n_angles=args.n_angles,
+        n_angles=n_angles_arg,
         n_iter_refine=args.n_iter,
         frc_floor=args.frc_floor,
         preserve_pedestal=not args.no_pedestal,
@@ -125,6 +146,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         reject_sigma=args.reject_sigma,
         reject_grad_scale=args.reject_grad_scale,
         mask_zero_borders=not args.no_mask_zero_borders,
+        phase_mode=args.phase_mode,
+        shift_scope=args.shift_scope,
+        max_shift=args.max_shift,
     )
     _save_output(args.output, coadd, header)
     if args.json is not None:

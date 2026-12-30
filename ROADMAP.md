@@ -12,18 +12,17 @@ This roadmap tracks post-*RNAAS* development toward a full peer-reviewed methods
   3. Keep `tile_size >= 512` (`1024` for `n_angles=6` or `>= 4K` sensors); smaller `288 px` tiles starve high-$k$ angular wedge bins.
   4. **Architecture decision:** Seam/blending math is frozen after `v0.2.0`; further tiling investment has diminishing returns.
 
-## Phase 2 (`v0.3.0`) — Complex cross-power phase alignment and adaptive anisotropy
+## Phase 2 (`v0.3.0`) — Complete on `feat/phase2-complex-phase-and-auto-aniso`
 
-1. **Complex cross-power sub-pixel shift and odd-phase diagnostics:**
-   - Extend `Re<F_i F_{ref,-i}^*>` to the complex cross-spectrum `C_i(k) = <F_i F_{ref,-i}^*>`.
-   - Fit the weighted linear phase ramp in the high-Cross-FRC signal band to recover star-free sub-pixel shifts `(dx_i, dy_i)` (`< 0.01 px`) and apply exact Fourier phase correction before coaddition.
-   - Anchor per-tile shifts to `median(dx) = median(dy) = 0` inside isoplanatic tiles so adjacent tiles stay locked to one astrometric grid while correcting spatially varying distortion and lateral chromatic shift.
-   - Coordinate phase alignment with Phase 1 seeing-aware outlier rejection (shift alignment before final rejection prevents shifted star dipoles from confusing residual tests).
-   - Expose an odd-phase incoherence score (`|Im(C_i)| / |C_i|`) per frame/tile to diagnose asymmetric coma or wind-gust double stars.
-2. **Tile- and SNR-aware automatic anisotropy (`--n-angles auto`):**
-   - Gate `n_angles=6` on **both** statistically significant angular OTF anisotropy (`> 3σ` across wedges) **and** sufficient Fourier bin counts / tile size (`>= 512 px` and adequate high-$k$ wedge Cross-FRC), automatically falling back to `n_angles=1` on symmetric nights, small tiles, or ultra-low-SNR narrowband stacks.
-3. **Uneven multi-night / multi-rig sub-master stress tests (`N = 3..12`, `5×–10×` variance disparity):**
-   - Verify finite-$N$ debiasing and `estimate_stack_noise_sigmas` when combining short crisp sessions with deep blurred sessions or heterogeneous telescopes.
+- **Complex cross-power phase alignment and odd-phase diagnostics (`phase.py`):**
+  - `phase_mode="shift"` recovers star-free sub-pixel shifts via FRC-weighted phase correlation + unwrapped linear phase-ramp refinement (`0.020 px` RMS error; lifts `±1.1 px` jitter from `51.7% -> 94.6%` on stars+nebula and `73.0% -> 95.2%` on starless nebula), applies reflect-padded unit-modulus Fourier shifts, and uses a `0.10 px` dead-zone so already-registered stacks stay at `100.00%` parity.
+  - `phase_mode="complex"` fits a 6-parameter Zernike-orthogonalized odd Fourier phase model (shift + primary coma + trefoil) anchored to the median frame with an FRC coherence taper, lifting comatic PSFs from `81.6%` (`none`) / `91.8%` (`shift`) to `95.4%` of Complex Oracle while holding `99.97%` on `4×`-noise symmetric null controls.
+  - Always-on zero-noise-biased cubic odd-phase diagnostic (`odd_phase_rms_rad_min_med_max`) is reported on every run.
+- **Locked defaults from Phase 2 synthetic + real M31/M33 ablations:**
+  1. `n_angles="auto"` is the new default, calibrated to real CFA-correlated sky statistics (`chi2_thresh=6.0`, `z_thresh=5.0`, `rms_ang_thresh=0.22` + `r_hi_6 >= 0.85 * r_hi_1` wedge sufficiency): selects `1` on steady isotropic, strong isotropic seeing swings, low-SNR small frames, and real M31 (`chi2=4.74, rms=0.194`), while selecting `6` on 1D guiding trails (`chi2=27.2`), real M33 `2x` (`chi2=11.5`, tiled `CPS_6" = 1.256, FRC_0.143 = 5.81"`), and real M33 `1x` (`chi2=7.46`, `CPS_8" = 1.568, FRC_0.143 = 6.58"`).
+  2. `phase_mode="none"` remains the default (zero astrometric modification on already-aligned stacks); `"shift"` and `"complex"` are opt-in.
+  3. `shift_scope="tile"` (local per-tile shifts anchored to `median=0`) is locked as default for tiled phase alignment after beating `shift_scope="global"` on both synthetic corner distortion (`+4.8%` corner SNR) and real M33 `2x` (`CPS_6"` `1.146`/`1.198` vs. `1.053`).
+  4. Uneven `10×` variance-disparity multi-night stacks (`N = 4, 6`) retain `92.6%–100.7%` of Oracle (`DC = 0.987–0.988`) while inverse-variance falls to `75.8%–76.7%`.
 
 ## Phase 3 (`v0.4.0`) — Public archival benchmarks, PyPI release, and practitioner tools
 

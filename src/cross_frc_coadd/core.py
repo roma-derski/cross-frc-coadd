@@ -4,10 +4,10 @@ Reference open-source implementation accompanying the Research Note of the AAS
 on blind non-parametric Fourier proper coaddition for astronomical imaging.
 
 Given `N >= 3` registered exposures `I_1, ..., I_N` with unknown per-frame
-throughput `T_i`, unknown (potentially anisotropic) 2D approximately
-centrosymmetric optical transfer function `P_i(k)`, and measurable background
-noise variance `sigma_i^2`, each frame's unbiased leave-one-out cross-power
-against the remaining `N - 1` frames satisfies:
+throughput `T_i`, unknown (potentially anisotropic or asymmetric) 2D optical
+transfer function `P_i(k)`, and measurable background noise variance `sigma_i^2`,
+each frame's unbiased leave-one-out cross-power against the remaining `N - 1`
+frames satisfies:
 
     E[Re<F_i(k) * conj(F_{ref,-i}(k))>_B] = q_i(B) * q_{ref,-i}(B) * <|S|^2>_B
 
@@ -16,8 +16,12 @@ normalizing by the ensemble mean recovers the optimal Zackay & Ofek (2017)
 transfer weight `q_i(k)` with:
   - Zero additive noise-power bias (unlike Fourier Burst Accumulation `|F_i(k)|^p`),
   - Zero parametric PSF fitting and zero point-star requirement,
-  - Optional 2D directional wedge weighting (`n_angles >= 4`) to recover sharp
-    cross-axis detail from 1D guiding or tracking trails,
+  - Automatic directional anisotropy detection (`n_angles="auto"`, defaulting to
+    `1` on isotropic or bin-starved stacks and `6` periodic wedges on 1D guiding
+    trails or anisotropic aberrations),
+  - Complex cross-power sub-pixel shift alignment (`phase_mode="shift"`),
+    Zernike-orthogonalized cubic coma/trefoil odd-phase conjugation
+    (`phase_mode="complex"`), and always-on zero-noise-bias odd-phase diagnostics,
   - Exact finite-`N` leave-one-out shrinkage debiasing down to `N = 3`,
   - Automatic non-finite/dither-border masking, opt-in 2D polynomial sky
     alignment (`bg_order` in `{0, 1, 2}`), and opt-in seeing-aware gradient-
@@ -28,12 +32,19 @@ transfer weight `q_i(k)` with:
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
 from scipy.fft import irfft2, rfft2
 from scipy.ndimage import gaussian_filter, gaussian_filter1d
 
+from .phase import (
+    apply_fourier_shifts_spatial,
+    apply_fourier_shifts_spec,
+    detect_anisotropy_n_angles,
+    estimate_odd_phase_model,
+    estimate_subpixel_shifts,
+)
 from .preprocessing import (
     detect_valid_mask,
     reject_and_inpaint_stack,
@@ -58,17 +69,7 @@ def estimate_stack_noise_sigmas(
     t_rel: Optional[np.ndarray] = None,
     valid_mask: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Estimate per-frame noise via dither-invariant 2x2-blocked leave-one-out residuals.
-
-    On resampled or debayered astronomical frames, single-frame 3x3 Laplacians
-    probe Nyquist frequencies (`0.5 cyc/px`) where fractional dither shifts
-    attenuate noise by up to 2x, injecting spurious 4x-5x variance swings.
-    Measuring the MAD of 2x2 block-averaged, high-pass-filtered leave-one-out
-    residuals (`I_i - c_i * mean(I_{-i})`) on the quietest 45% of high-pass
-    background pixels integrates below the resampling roll-off, removes static
-    scene structure and smooth gradients, and inverts the exact finite-`N`
-    residual-variance system for any `N >= 3`.
-    """
+    """Estimate per-frame noise via dither-invariant 2x2-blocked leave-one-out residuals."""
     nf, H, W = frames.shape
     h2, w2 = (H // 2) * 2, (W // 2) * 2
     if h2 < 4 or w2 < 4:
@@ -77,7 +78,6 @@ def estimate_stack_noise_sigmas(
     has_mask = valid_mask is not None and not bool(np.all(valid_mask))
 
     if not has_mask:
-        # Exact v0.1.1 fast path on fully valid finite arrays
         blk = 0.5 * (
             frames[:, 0:h2:2, 0:w2:2]
             + frames[:, 0:h2:2, 1:w2:2]
@@ -119,7 +119,6 @@ def estimate_stack_noise_sigmas(
         v_est = np.maximum(v_est, 0.15 * v_med)
         return np.sqrt(v_est)
 
-    # Masked path: only aggregate 2x2 blocks where all 4 constituent pixels are valid
     vm = np.asarray(valid_mask, dtype=bool)
     blk_valid = (
         vm[:, 0:h2:2, 0:w2:2]
@@ -134,7 +133,6 @@ def estimate_stack_noise_sigmas(
         + safe_f[:, 1:h2:2, 0:w2:2]
         + safe_f[:, 1:h2:2, 1:w2:2]
     )
-    # Normalized Gaussian smoothing on valid blocks so masked edges do not ring into hp
     hp = np.zeros_like(blk, dtype=np.float64)
     for i in range(nf):
         w_i = blk_valid[i].astype(np.float64)
@@ -175,7 +173,6 @@ def estimate_stack_noise_sigmas(
         if int(np.sum(m_i)) < 16:
             m_i = blk_valid[i] & (n_other >= 1)
         if int(np.sum(m_i)) < 8:
-            # Fallback to single-frame valid MAD
             vals_i = hp[i][blk_valid[i]]
             sig_d = 1.4826 * float(np.median(np.abs(vals_i - np.median(vals_i)))) if vals_i.size > 4 else 1e-6
             v_res[i] = max(sig_d * sig_d, 1e-24)
@@ -200,132 +197,27 @@ def estimate_stack_noise_sigmas(
     return np.sqrt(v_est)
 
 
-def cross_frc_proper_coadd_2d(
-    frames_nhw: np.ndarray,
-    sig_est: Optional[np.ndarray] = None,
-    n_angles: int = 1,
-    n_iter_refine: int = 3,
-    frc_floor: float = 0.03,
-    smooth_radial_sigma: float = 1.4,
-    preserve_pedestal: bool = True,
-    return_weights: bool = False,
-    bg_order: int = 0,
-    reject_sigma: Optional[float] = None,
-    reject_grad_scale: float = 0.5,
-    valid_mask: Optional[np.ndarray] = None,
-    mask_zero_borders: bool = True,
-    fixed_t_low: Optional[np.ndarray] = None,
-    skip_bg_subtraction: bool = False,
-    fft_dtype: str = "float64",
-) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Run blind Leave-One-Out Cross-Power Proper Coaddition on a `(N, H, W)` stack.
-
-    Parameters
-    ----------
-    frames_nhw : `(N, H, W)` float32/float64
-        Pre-aligned exposures (`N >= 3`). May include `NaN`/non-finite or zero-padded
-        dither borders (automatically masked and inpainted before FFTs).
-    sig_est : optional `(N,)` float64
-        Per-frame background noise standard deviations. Estimated automatically via
-        the dither-phase-invariant 2x2-blocked leave-one-out temporal-residual
-        estimator (`estimate_stack_noise_sigmas`) when omitted.
-    n_angles : int
-        Number of periodic angular sectors on `[0, pi)` (`1` = isotropic radial
-        `Cross-FRC_i(k)`; `6` = 2D directional wedge `Cross-FRC_i(k, theta)` for
-        1D guiding trails or directional aberrations).
-    n_iter_refine : int
-        Fixed-point iterations updating the leave-one-out reference weights (`3` default).
-    frc_floor : float
-        Minimum median leave-one-out `Cross-FRC` defining the high-SNR signal band;
-        beyond this spatial frequency, relative weights are held constant from the
-        last signal bins so noise never randomizes high-`k` weights.
-    smooth_radial_sigma : float
-        Gaussian radial smoothing kernel width in radial bin units (`1.4` default).
-    preserve_pedestal : bool
-        If `True`, restore the median sky model (25th-percentile pedestal for `bg_order=0`,
-        or median 2D polynomial sky for `bg_order` 1 or 2) to the output.
-    return_weights : bool
-        If `True`, include estimated `q_2d`, `t_low`, and `sig` arrays in `info`.
-    bg_order : int
-        Per-frame sky background subtraction order (`0` = fast scalar 25th-percentile
-        pedestal [default]; `1` = masked 2D linear plane; `2` = masked 2D quadratic).
-    reject_sigma : optional float
-        Opt-in pre-FFT cosmic-ray and satellite-trail rejection threshold in background
-        sigma units (for example, `4.5`). Disabled (`None`) by default.
-    reject_grad_scale : float
-        Local `5x5` spatial-contrast protection multiplier (`0.5` default) paired with
-        `7x7` flux-conservation screening so sharp star cores in variable-seeing stacks
-        are not clipped when `reject_sigma` is enabled.
-    valid_mask : optional `(N, H, W)` bool
-        Optional user-supplied valid-pixel mask combined with automatic non-finite and
-        border-zero detection.
-    mask_zero_borders : bool
-        If `True` (default), automatically mask border-connected exact-zero dither strips.
-    fixed_t_low : optional `(N,)` float64
-        Optional external low-`k` throughput anchor (used by tiled streaming mode so all
-        tiles share one global photometric scale).
-    skip_bg_subtraction : bool
-        Internal flag used by tiled mode after global sky models have already been removed.
-    fft_dtype : str
-        `"float64"` (default, exact `v0.1.1` parity) or `"float32"` (low-RAM tile mode;
-        bin accumulators remain `float64`).
-    """
-    t0 = time.perf_counter()
-    arr = np.asarray(frames_nhw, dtype=np.float64 if fft_dtype == "float64" else np.float32)
-    if arr.ndim != 3 or arr.shape[0] < 3:
-        raise ValueError(f"Expected (N>=3, H, W), got {arr.shape}")
-    if fft_dtype not in ("float64", "float32"):
-        raise ValueError(f"fft_dtype must be 'float64' or 'float32', got {fft_dtype}")
-    nf, H, W = arr.shape
-
-    vmask = detect_valid_mask(arr, valid_mask=valid_mask, mask_zero_borders=mask_zero_borders)
-
-    if skip_bg_subtraction:
-        frames = np.asarray(arr, dtype=np.float32 if fft_dtype == "float32" else np.float64)
-        ref_bg = np.zeros((H, W), dtype=np.float64)
-    else:
-        frames, ref_bg, _bg_coeffs = subtract_stack_backgrounds(
-            arr,
-            vmask,
-            bg_order=bg_order,
-            preserve_pedestal=preserve_pedestal,
-        )
-
-    auto_sig = sig_est is None
-    if auto_sig:
-        sig = estimate_stack_noise_sigmas(frames, t_rel=fixed_t_low, valid_mask=vmask)
-    else:
-        sig = np.maximum(np.asarray(sig_est, dtype=np.float64), 1e-12)
-
-    frames, keep_mask, prep_info = reject_and_inpaint_stack(
-        frames,
-        vmask,
-        sig=sig,
-        t_rel=fixed_t_low,
-        reject_sigma=reject_sigma,
-        reject_grad_scale=reject_grad_scale,
-    )
-
-    # Re-estimate noise on the cleaned mask if significant outliers were rejected
-    if auto_sig and prep_info["rejected_frac"] > 0.0:
-        sig = estimate_stack_noise_sigmas(frames, t_rel=fixed_t_low, valid_mask=keep_mask)
-    inv_v = 1.0 / (sig * sig)
-
-    use_fp32 = fft_dtype == "float32"
-    f_real_dt = np.float32 if use_fp32 else np.float64
-    f_cplx_dt = np.complex64 if use_fp32 else np.complex128
-
-    fr_arr = frames.astype(f_real_dt, copy=False)
-    F_raw = rfft2(fr_arr, axes=(-2, -1), workers=-1).astype(f_cplx_dt, copy=False)
-    win = np.outer(np.hanning(H), np.hanning(W)).astype(f_real_dt)
-    F_win = np.empty_like(F_raw)
-    for i in range(nf):
-        fr_i = fr_arr[i]
-        F_win[i] = rfft2((fr_i - f_real_dt(np.mean(fr_i))) * win, workers=-1)
-    del fr_arr
-    if not auto_sig:
-        del frames, vmask, keep_mask
-
+def _solve_q_loop(
+    F_win: np.ndarray,
+    inv_v: np.ndarray,
+    H: int,
+    W: int,
+    n_angles: int,
+    n_iter_refine: int,
+    frc_floor: float,
+    smooth_radial_sigma: float,
+    f_real_dt: Any,
+    f_cplx_dt: Any,
+    lock_t: bool,
+    t_init: np.ndarray,
+    q_prev_init: Optional[np.ndarray],
+    q_2d_init: Optional[np.ndarray],
+    auto_sig: bool,
+    frames_for_sig: Optional[np.ndarray],
+    keep_mask_for_sig: Optional[np.ndarray],
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Run fixed-point Cross-FRC weight refinement; return `(q_2d, q_prev, t_low, inv_v, frc_grid, frc_scores, r_idx)`."""
+    nf = F_win.shape[0]
     ky = np.fft.fftfreq(H) * H
     kx = np.fft.rfftfreq(W) * W
     kr = np.hypot(ky[:, None], kx[None, :])
@@ -343,22 +235,19 @@ def cross_frc_proper_coadd_2d(
     n_bins = n_r * n_angles
     m_low = (kr >= 1.5) & (kr <= max(10.0, min(H, W) / 38.0))
 
-    lock_t = fixed_t_low is not None
-    if lock_t:
-        t_locked = np.maximum(np.asarray(fixed_t_low, dtype=np.float64), 0.05)
-        t_locked = t_locked / max(float(np.median(t_locked)), 1e-9)
-        t_low = t_locked.copy()
-        t_prev = t_locked.copy()
-        q_prev = np.broadcast_to(t_locked[:, None, None], (nf, n_r, n_angles)).copy()
-        q_2d = np.broadcast_to(t_locked[:, None, None].astype(f_real_dt), (nf, H, W // 2 + 1)).copy()
+    t_low = t_init.copy()
+    t_prev = t_init.copy()
+    if q_prev_init is not None:
+        q_prev = q_prev_init.copy()
     else:
-        t_locked = None
-        t_low = np.ones(nf, dtype=np.float64)
-        t_prev = np.ones(nf, dtype=np.float64)
-        q_prev = np.ones((nf, n_r, n_angles), dtype=np.float64)
-        q_2d = np.ones((nf, H, W // 2 + 1), dtype=f_real_dt)
+        q_prev = np.broadcast_to(t_init[:, None, None], (nf, n_r, n_angles)).copy()
+    if q_2d_init is not None:
+        q_2d = q_2d_init.copy()
+    else:
+        q_2d = np.broadcast_to(t_init[:, None, None].astype(f_real_dt), (nf, H, W // 2 + 1)).copy()
 
     frc_scores = np.zeros(nf, dtype=np.float64)
+    frc_grid = np.zeros((nf, n_r, n_angles), dtype=np.float64)
 
     for _it in range(max(1, n_iter_refine)):
         F_tot = np.zeros((H, W // 2 + 1), dtype=f_cplx_dt)
@@ -369,7 +258,6 @@ def cross_frc_proper_coadd_2d(
             W_tot += wi
         W_tot = np.maximum(W_tot, f_real_dt(1e-30))
 
-        # Exact finite-N leave-one-out reference transfer factors (`q_{ref,-i}`, `t_{ref,-i}`)
         w_t_prev = t_prev * inv_v
         wt_sum = float(np.sum(w_t_prev))
         wtq_sum = float(np.sum(w_t_prev * t_prev))
@@ -384,7 +272,7 @@ def cross_frc_proper_coadd_2d(
             Fi = F_win[i]
             wi = q_2d[i] * f_real_dt(inv_v[i])
             Fref = (F_tot - wi * Fi) / np.maximum(W_tot - wi, f_real_dt(1e-30))
-            cross = (Fi.real * Fref.real + Fi.imag * Fref.imag)
+            cross = Fi.real * Fref.real + Fi.imag * Fref.imag
 
             if not lock_t:
                 t_ref_minus_i = (wtq_sum - w_t_prev[i] * t_prev[i]) / max(wt_sum - w_t_prev[i], 1e-30)
@@ -434,12 +322,10 @@ def cross_frc_proper_coadd_2d(
         q_prev = q_tab.copy()
         t_prev = t_low.copy()
 
-        # Refine dither-phase-invariant temporal-residual noise estimate once blind t_low is known
-        if auto_sig and _it == 0:
-            sig = estimate_stack_noise_sigmas(frames, t_rel=t_low, valid_mask=keep_mask)
-            inv_v = 1.0 / (sig * sig)
+        if auto_sig and _it == 0 and frames_for_sig is not None:
+            sig_new = estimate_stack_noise_sigmas(frames_for_sig, t_rel=t_low, valid_mask=keep_mask_for_sig)
+            inv_v = 1.0 / (sig_new * sig_new)
 
-        # Diagnostic integrated Cross-FRC quality score per frame
         for i in range(nf):
             pos_f = np.maximum(np.mean(frc_grid[i, 1:, :], axis=1), 0.0)
             frc_scores[i] = float(np.sum(pos_f * pos_f * k_c[1:]) / max(float(np.sum(k_c[1:])), 1.0))
@@ -462,6 +348,264 @@ def cross_frc_proper_coadd_2d(
 
         q_2d[:, 0, 0] = t_low.astype(f_real_dt)
 
+    return q_2d, q_prev, t_low, inv_v, frc_grid, frc_scores, r_idx
+
+
+def cross_frc_proper_coadd_2d(
+    frames_nhw: np.ndarray,
+    sig_est: Optional[np.ndarray] = None,
+    n_angles: Union[int, str] = "auto",
+    n_iter_refine: int = 3,
+    frc_floor: float = 0.03,
+    smooth_radial_sigma: float = 1.4,
+    preserve_pedestal: bool = True,
+    return_weights: bool = False,
+    bg_order: int = 0,
+    reject_sigma: Optional[float] = None,
+    reject_grad_scale: float = 0.5,
+    valid_mask: Optional[np.ndarray] = None,
+    mask_zero_borders: bool = True,
+    phase_mode: str = "none",
+    max_shift: float = 8.0,
+    fixed_shifts: Optional[Tuple[np.ndarray, np.ndarray]] = None,
+    fixed_t_low: Optional[np.ndarray] = None,
+    skip_bg_subtraction: bool = False,
+    fft_dtype: str = "float64",
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """Run blind Leave-One-Out Cross-Power Proper Coaddition on a `(N, H, W)` stack.
+
+    Parameters
+    ----------
+    frames_nhw : `(N, H, W)` float32/float64
+        Pre-aligned exposures (`N >= 3`). May include `NaN`/non-finite or zero-padded
+        dither borders (automatically masked and inpainted before FFTs).
+    sig_est : optional `(N,)` float64
+        Per-frame background noise standard deviations. Estimated automatically via
+        `estimate_stack_noise_sigmas` when omitted.
+    n_angles : int or `"auto"`
+        Number of periodic angular sectors on `[0, pi)`. `"auto"` (default) tests
+        directional OTF anisotropy with Fourier-bin sufficiency checks and uses `6`
+        wedges only when significant anisotropy is detected, otherwise `1`.
+    n_iter_refine : int
+        Fixed-point iterations updating the leave-one-out reference weights (`3` default).
+    frc_floor : float
+        Minimum median leave-one-out `Cross-FRC` defining the high-SNR signal band (`0.03`).
+    smooth_radial_sigma : float
+        Gaussian radial smoothing kernel width in radial bin units (`1.4` default).
+    preserve_pedestal : bool
+        If `True`, restore the median sky model to the output.
+    return_weights : bool
+        If `True`, include `q_2d`, `t_low`, `sig`, `shifts_dx_dy`, and `odd_phase_rms_rad` in `info`.
+    bg_order : int
+        Per-frame sky background order (`0` scalar 25th-pct pedestal, `1` plane, `2` quadratic).
+    reject_sigma : optional float
+        Opt-in seeing-aware pre-FFT outlier rejection threshold in sigma units.
+    reject_grad_scale : float
+        Local `5x5` contrast protection scale for `reject_sigma` (`0.5` default).
+    valid_mask : optional `(N, H, W)` bool
+        Optional user-supplied valid-pixel mask.
+    mask_zero_borders : bool
+        If `True` (default), automatically mask border-connected exact-zero dither strips.
+    phase_mode : str
+        Complex cross-power phase correction mode:
+          - `"none"` (default): real-part cross-power only (always computes odd-phase diagnostic).
+          - `"shift"`: star-free sub-pixel Fourier shift alignment `(dx_i, dy_i)` anchored to median `0`.
+          - `"complex"`: sub-pixel shift alignment plus FRC-tapered cubic odd-phase (coma/trefoil)
+            conjugation for asymmetric PSFs.
+    max_shift : float
+        Maximum shift search radius in pixels for `phase_mode` in `("shift", "complex")` (`8.0`).
+    fixed_shifts : optional `(dx, dy)` tuple
+        Optional external per-frame shifts (used by tiled mode when `shift_scope="global"`).
+    fixed_t_low : optional `(N,)` float64
+        Optional external low-`k` throughput anchor (used by tiled streaming mode).
+    skip_bg_subtraction : bool
+        Internal flag used by tiled mode after global sky models have already been removed.
+    fft_dtype : str
+        `"float64"` (default) or `"float32"` (low-RAM tile mode; bin accumulators stay `float64`).
+    """
+    t0 = time.perf_counter()
+    arr = np.asarray(frames_nhw, dtype=np.float64 if fft_dtype == "float64" else np.float32)
+    if arr.ndim != 3 or arr.shape[0] < 3:
+        raise ValueError(f"Expected (N>=3, H, W), got {arr.shape}")
+    if fft_dtype not in ("float64", "float32"):
+        raise ValueError(f"fft_dtype must be 'float64' or 'float32', got {fft_dtype}")
+    if phase_mode not in ("none", "shift", "complex"):
+        raise ValueError(f"phase_mode must be 'none', 'shift', or 'complex', got {phase_mode!r}")
+    nf, H, W = arr.shape
+
+    vmask = detect_valid_mask(arr, valid_mask=valid_mask, mask_zero_borders=mask_zero_borders)
+
+    if skip_bg_subtraction:
+        frames = np.asarray(arr, dtype=np.float32 if fft_dtype == "float32" else np.float64)
+        ref_bg = np.zeros((H, W), dtype=np.float64)
+    else:
+        frames, ref_bg, _bg_coeffs = subtract_stack_backgrounds(
+            arr,
+            vmask,
+            bg_order=bg_order,
+            preserve_pedestal=preserve_pedestal,
+        )
+
+    auto_sig = sig_est is None
+    if auto_sig:
+        sig = estimate_stack_noise_sigmas(frames, t_rel=fixed_t_low, valid_mask=vmask)
+    else:
+        sig = np.maximum(np.asarray(sig_est, dtype=np.float64), 1e-12)
+    inv_v = 1.0 / (sig * sig)
+
+    use_fp32 = fft_dtype == "float32"
+    f_real_dt = np.float32 if use_fp32 else np.float64
+    f_cplx_dt = np.complex64 if use_fp32 else np.complex128
+    win = np.outer(np.hanning(H), np.hanning(W)).astype(f_real_dt)
+
+    # Coordinate sub-pixel shift estimation with noise estimation and outlier rejection:
+    # Always align frames spatially via unit-modulus Fourier ramps BEFORE final noise
+    # estimation and outlier clipping so sub-pixel shifts never inflate temporal-residual
+    # variance or create star-dipole clipping artifacts.
+    dx = np.zeros(nf, dtype=np.float64)
+    dy = np.zeros(nf, dtype=np.float64)
+
+    if phase_mode in ("shift", "complex"):
+        if fixed_shifts is not None:
+            dx = np.asarray(fixed_shifts[0], dtype=np.float64).copy()
+            dy = np.asarray(fixed_shifts[1], dtype=np.float64).copy()
+        else:
+            f_for_shift, _, _ = reject_and_inpaint_stack(
+                frames, vmask, sig=sig, t_rel=fixed_t_low, reject_sigma=None
+            )
+            F_sh_win = np.empty((nf, H, W // 2 + 1), dtype=f_cplx_dt)
+            for i in range(nf):
+                fi = f_for_shift[i].astype(f_real_dt, copy=False)
+                F_sh_win[i] = rfft2((fi - f_real_dt(np.mean(fi))) * win, workers=-1)
+            dx, dy = estimate_subpixel_shifts(F_sh_win, inv_v, H, W, frc_floor=frc_floor, max_shift=max_shift)
+            del F_sh_win, f_for_shift
+
+        # Only apply sub-pixel shifts when meaningful misregistration (>= 0.10 px) is detected,
+        # avoiding unnecessary estimator jitter on already astrometrically aligned stacks.
+        if float(np.max(np.hypot(dx, dy))) >= 0.10:
+            frames_tmp, _, _ = reject_and_inpaint_stack(
+                frames, vmask, sig=sig, t_rel=fixed_t_low, reject_sigma=None
+            )
+            frames = apply_fourier_shifts_spatial(frames_tmp, dx, dy, min_shift_px=0.05, pad_px=16)
+            del frames_tmp
+            if auto_sig:
+                sig = estimate_stack_noise_sigmas(frames, t_rel=fixed_t_low, valid_mask=vmask)
+                inv_v = 1.0 / (sig * sig)
+        else:
+            dx = np.zeros(nf, dtype=np.float64)
+            dy = np.zeros(nf, dtype=np.float64)
+
+    frames, keep_mask, prep_info = reject_and_inpaint_stack(
+        frames,
+        vmask,
+        sig=sig,
+        t_rel=fixed_t_low,
+        reject_sigma=reject_sigma,
+        reject_grad_scale=reject_grad_scale,
+    )
+
+    if auto_sig and prep_info["rejected_frac"] > 0.0:
+        sig = estimate_stack_noise_sigmas(frames, t_rel=fixed_t_low, valid_mask=keep_mask)
+        inv_v = 1.0 / (sig * sig)
+
+    fr_arr = frames.astype(f_real_dt, copy=False)
+    F_raw = rfft2(fr_arr, axes=(-2, -1), workers=-1).astype(f_cplx_dt, copy=False)
+    F_win = np.empty_like(F_raw)
+    for i in range(nf):
+        fr_i = fr_arr[i]
+        F_win[i] = rfft2((fr_i - f_real_dt(np.mean(fr_i))) * win, workers=-1)
+    del fr_arr
+
+    if not auto_sig:
+        frames_for_sig = None
+        keep_mask_for_sig = None
+        del frames, vmask, keep_mask
+    else:
+        frames_for_sig = frames
+        keep_mask_for_sig = keep_mask
+
+    # Resolve automatic vs. explicit directional wedge count
+    aniso_diag: Optional[Dict[str, Any]] = None
+    if isinstance(n_angles, str):
+        if n_angles.lower() != "auto":
+            raise ValueError(f"n_angles must be a positive int or 'auto', got {n_angles!r}")
+        n_angles_resolved, aniso_diag = detect_anisotropy_n_angles(
+            F_win, inv_v, H, W, frc_floor=frc_floor
+        )
+    else:
+        n_angles_resolved = int(n_angles)
+        if n_angles_resolved < 1:
+            raise ValueError(f"n_angles must be >= 1, got {n_angles_resolved}")
+
+    lock_t = fixed_t_low is not None
+    if lock_t:
+        t_init = np.maximum(np.asarray(fixed_t_low, dtype=np.float64), 0.05)
+        t_init = t_init / max(float(np.median(t_init)), 1e-9)
+    else:
+        t_init = np.ones(nf, dtype=np.float64)
+
+    q_2d, q_prev, t_low, inv_v, frc_grid, frc_scores, r_idx = _solve_q_loop(
+        F_win=F_win,
+        inv_v=inv_v,
+        H=H,
+        W=W,
+        n_angles=n_angles_resolved,
+        n_iter_refine=n_iter_refine,
+        frc_floor=frc_floor,
+        smooth_radial_sigma=smooth_radial_sigma,
+        f_real_dt=f_real_dt,
+        f_cplx_dt=f_cplx_dt,
+        lock_t=lock_t,
+        t_init=t_init,
+        q_prev_init=None,
+        q_2d_init=None,
+        auto_sig=auto_sig,
+        frames_for_sig=frames_for_sig,
+        keep_mask_for_sig=keep_mask_for_sig,
+    )
+    sig = 1.0 / np.sqrt(np.maximum(inv_v, 1e-30))
+
+    # Always-on zero-noise-biased cubic odd-phase (coma/trefoil) diagnostic;
+    # in phase_mode="complex", also compute and apply the FRC-tapered odd-phase conjugate screen.
+    med_frc_r = np.median(np.mean(frc_grid, axis=2), axis=0)
+    odd_rms, cubic_coeffs, phase_screen = estimate_odd_phase_model(
+        F_win,
+        q_2d,
+        inv_v,
+        med_frc_r,
+        r_idx,
+        H,
+        W,
+        frc_floor=frc_floor,
+        compute_screen=(phase_mode == "complex"),
+    )
+
+    if phase_mode == "complex" and phase_screen.size > 0:
+        for i in range(nf):
+            conj_i = np.exp(-1j * phase_screen[i].astype(np.float64)).astype(f_cplx_dt, copy=False)
+            F_raw[i] *= conj_i
+            F_win[i] *= conj_i
+        # One fast post-conjugation refinement pass so de-comated frames receive their restored weights
+        q_2d, q_prev, t_low, inv_v, frc_grid, frc_scores, r_idx = _solve_q_loop(
+            F_win=F_win,
+            inv_v=inv_v,
+            H=H,
+            W=W,
+            n_angles=n_angles_resolved,
+            n_iter_refine=1,
+            frc_floor=frc_floor,
+            smooth_radial_sigma=smooth_radial_sigma,
+            f_real_dt=f_real_dt,
+            f_cplx_dt=f_cplx_dt,
+            lock_t=lock_t,
+            t_init=t_low,
+            q_prev_init=q_prev,
+            q_2d_init=q_2d,
+            auto_sig=False,
+            frames_for_sig=None,
+            keep_mask_for_sig=None,
+        )
+
     # Exact Zackay & Ofek (2017b) white-noise proper coaddition
     num = np.zeros((H, W // 2 + 1), dtype=np.complex128)
     D_k = np.zeros((H, W // 2 + 1), dtype=np.float64)
@@ -473,17 +617,29 @@ def cross_frc_proper_coadd_2d(
     D_0 = float(D_k[0, 0])
     coadd = irfft2(num / np.sqrt(np.maximum(D_k * D_0, 1e-30)), s=(H, W), workers=-1) + ref_bg
 
+    shift_mag = np.hypot(dx, dy)
     info: Dict[str, Any] = {
         "method": "cross_frc_proper_coadd",
         "n_frames": nf,
-        "n_angles": n_angles,
+        "n_angles_requested": n_angles,
+        "n_angles": n_angles_resolved,
         "n_iter_refine": n_iter_refine,
         "frc_floor": frc_floor,
         "bg_order": bg_order,
         "reject_sigma": reject_sigma,
+        "phase_mode": phase_mode,
         "masked_frac": prep_info["masked_frac"],
         "rejected_frac": prep_info["rejected_frac"],
         "uncovered_px": prep_info["uncovered_px"],
+        "shift_px_med_max": [
+            round(float(np.median(shift_mag)), 4),
+            round(float(np.max(shift_mag)), 4),
+        ],
+        "odd_phase_rms_rad_min_med_max": [
+            round(float(np.min(odd_rms)), 4),
+            round(float(np.median(odd_rms)), 4),
+            round(float(np.max(odd_rms)), 4),
+        ],
         "throughput_min_med_max": [
             round(float(np.min(t_low)), 4),
             round(float(np.median(t_low)), 4),
@@ -501,16 +657,21 @@ def cross_frc_proper_coadd_2d(
         ],
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }
+    if aniso_diag is not None:
+        info["anisotropy_diag"] = aniso_diag
     if return_weights:
         info["q_2d"] = q_2d.astype(np.float64)
         info["t_low"] = t_low
         info["sig"] = sig
+        info["shifts_dx_dy"] = np.column_stack([dx, dy])
+        info["odd_phase_rms_rad"] = odd_rms
+        info["odd_cubic_coeffs"] = cubic_coeffs
     return coadd.astype(np.float32), info
 
 
 def cross_frc_proper_coadd(
     cube: np.ndarray,
-    n_angles: int = 1,
+    n_angles: Union[int, str] = "auto",
     n_iter_refine: int = 3,
     frc_floor: float = 0.03,
     preserve_pedestal: bool = True,
@@ -519,16 +680,15 @@ def cross_frc_proper_coadd(
     reject_grad_scale: float = 0.5,
     valid_mask: Optional[np.ndarray] = None,
     mask_zero_borders: bool = True,
-    tile_size: int | str = 0,
+    phase_mode: str = "none",
+    shift_scope: str = "tile",
+    max_shift: float = 8.0,
+    tile_size: Union[int, str] = 0,
     overlap: int = 128,
     guard_px: int = 48,
     blend_mode: str = "cosine",
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Run blind Leave-One-Out Cross-Power Proper Coaddition on `(N, H, W)` or `(N, C, H, W)` stacks.
-
-    Set `tile_size > 0` (for example, `tile_size=1024`) or `tile_size="auto"` (`0` for
-    `max(H, W) <= 1024`, `1024` for larger frames) to enable isoplanatic tiled coaddition.
-    """
+    """Run blind Leave-One-Out Cross-Power Proper Coaddition on `(N, H, W)` or `(N, C, H, W)` stacks."""
     arr = np.asarray(cube, dtype=np.float32)
     if arr.ndim not in (3, 4):
         raise ValueError(f"Expected (N, H, W) or (N, C, H, W), got {arr.shape}")
@@ -558,6 +718,9 @@ def cross_frc_proper_coadd(
             reject_sigma=reject_sigma,
             reject_grad_scale=reject_grad_scale,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            shift_scope=shift_scope,
+            max_shift=max_shift,
         )
 
     if arr.ndim == 3:
@@ -572,6 +735,8 @@ def cross_frc_proper_coadd(
             reject_grad_scale=reject_grad_scale,
             valid_mask=valid_mask,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            max_shift=max_shift,
         )
 
     n_ch = arr.shape[1]
@@ -591,6 +756,8 @@ def cross_frc_proper_coadd(
             reject_grad_scale=reject_grad_scale,
             valid_mask=vm_c,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            max_shift=max_shift,
         )
         out_c.append(c_img)
         ch_infos[f"ch{c}"] = c_info
@@ -598,9 +765,10 @@ def cross_frc_proper_coadd(
         "method": "cross_frc_proper_coadd_rgb",
         "n_frames": int(arr.shape[0]),
         "n_channels": n_ch,
-        "n_angles": n_angles,
+        "n_angles_requested": n_angles,
         "bg_order": bg_order,
         "reject_sigma": reject_sigma,
+        "phase_mode": phase_mode,
         "channels": ch_infos,
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }

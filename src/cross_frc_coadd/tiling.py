@@ -32,6 +32,7 @@ from scipy.fft import next_fast_len, rfft2
 from scipy.ndimage import gaussian_filter
 
 from .core import cross_frc_proper_coadd_2d
+from .phase import estimate_subpixel_shifts
 from .preprocessing import (
     detect_valid_mask,
     eval_background_poly,
@@ -221,8 +222,10 @@ def _compute_global_anchors(
     bg_order: int = 0,
     mask_zero_borders: bool = True,
     anchor_size: int = 256,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Pass 1: Estimate global `(bg_coeffs, ref_bg_coeffs, sig_global, t_low_global)`."""
+    compute_global_shifts: bool = False,
+    max_shift: float = 8.0,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, Optional[Tuple[np.ndarray, np.ndarray]]]:
+    """Pass 1: Estimate global `(bg_coeffs, ref_bg_coeffs, sig_global, t_low_global, global_shifts)`."""
     nf = src.n_frames
     H, W = src.height, src.width
 
@@ -370,6 +373,9 @@ def _compute_global_anchors(
     m_low = (kr >= 1.5) & (kr <= max(10.0, min(ph, pw) / 38.0))
 
     F_anchors: List[np.ndarray] = []
+    dx_patches: List[np.ndarray] = []
+    dy_patches: List[np.ndarray] = []
+    inv_v_init = 1.0 / np.maximum(sig_global * sig_global, 1e-30)
     for sub, p_vm in sub_patches:
         if sub.shape[1] != ph or sub.shape[2] != pw:
             continue
@@ -384,9 +390,21 @@ def _compute_global_anchors(
             sub_fill = np.where(p_vm, sub, med_p[None, :, :])
         else:
             sub_fill = sub
-        Fp = np.stack([rfft2((sub_fill[i] - float(np.mean(sub_fill[i]))) * win_p) for i in range(nf)], axis=0)
+        Fp = np.stack([rfft2((sub_fill[i] - float(np.mean(sub_fill[i]))) * win_p, workers=-1) for i in range(nf)], axis=0)
         F_anchors.append(Fp[:, m_low])
+        if compute_global_shifts:
+            dx_p, dy_p = estimate_subpixel_shifts(Fp, inv_v_init, ph, pw, max_shift=max_shift)
+            dx_patches.append(dx_p)
+            dy_patches.append(dy_p)
     sub_patches.clear()
+
+    global_shifts: Optional[Tuple[np.ndarray, np.ndarray]] = None
+    if compute_global_shifts and dx_patches:
+        dx_g = np.median(np.stack(dx_patches, axis=0), axis=0)
+        dy_g = np.median(np.stack(dy_patches, axis=0), axis=0)
+        dx_g -= float(np.median(dx_g))
+        dy_g -= float(np.median(dy_g))
+        global_shifts = (dx_g, dy_g)
 
     t_low = np.ones(nf, dtype=np.float64)
     if F_anchors:
@@ -417,7 +435,7 @@ def _compute_global_anchors(
             if _it == 0:
                 sig_global = _solve_sig_from_pooled(t_low)
 
-    return bg_coeffs, ref_bg_coeffs, sig_global, t_low
+    return bg_coeffs, ref_bg_coeffs, sig_global, t_low, global_shifts
 
 
 def _make_1d_tiles(length: int, tile_size: int, overlap: int) -> List[Tuple[int, int]]:
@@ -544,7 +562,7 @@ def _coadd_channel_tiled(
     overlap: int,
     guard_px: int,
     blend_mode: str,
-    n_angles: int,
+    n_angles: Union[int, str],
     n_iter_refine: int,
     frc_floor: float,
     smooth_radial_sigma: float,
@@ -553,18 +571,26 @@ def _coadd_channel_tiled(
     reject_sigma: Optional[float],
     reject_grad_scale: float,
     mask_zero_borders: bool,
+    phase_mode: str = "none",
+    shift_scope: str = "tile",
+    max_shift: float = 8.0,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     t0 = time.perf_counter()
     H, W = src.height, src.width
 
     if blend_mode not in ("cosine", "hard"):
         raise ValueError(f"blend_mode must be 'cosine' or 'hard', got {blend_mode}")
+    if shift_scope not in ("tile", "global"):
+        raise ValueError(f"shift_scope must be 'tile' or 'global', got {shift_scope}")
 
-    bg_coeffs, ref_bg_coeffs, sig_global, t_low_global = _compute_global_anchors(
+    want_global_shifts = (phase_mode in ("shift", "complex")) and (shift_scope == "global")
+    bg_coeffs, ref_bg_coeffs, sig_global, t_low_global, global_shifts = _compute_global_anchors(
         src,
         ch,
         bg_order=bg_order,
         mask_zero_borders=mask_zero_borders,
+        compute_global_shifts=want_global_shifts,
+        max_shift=max_shift,
     )
 
     eff_overlap = overlap if blend_mode == "cosine" else 0
@@ -577,6 +603,9 @@ def _coadd_channel_tiled(
 
     masked_fracs: List[float] = []
     rejected_fracs: List[float] = []
+    tile_n_angles: List[int] = []
+    tile_shift_max: List[float] = []
+    tile_odd_med: List[float] = []
     uncovered_total = 0
 
     for yi, (y0, y1) in enumerate(y_tiles):
@@ -610,12 +639,18 @@ def _coadd_channel_tiled(
                 reject_grad_scale=reject_grad_scale,
                 valid_mask=tile_vm,
                 mask_zero_borders=False,
+                phase_mode=phase_mode,
+                max_shift=max_shift,
+                fixed_shifts=global_shifts if want_global_shifts else None,
                 fixed_t_low=t_low_global,
                 skip_bg_subtraction=True,
                 fft_dtype="float32",
             )
             masked_fracs.append(float(t_info["masked_frac"]))
             rejected_fracs.append(float(t_info["rejected_frac"]))
+            tile_n_angles.append(int(t_info["n_angles"]))
+            tile_shift_max.append(float(t_info["shift_px_med_max"][1]))
+            tile_odd_med.append(float(t_info["odd_phase_rms_rad_min_med_max"][1]))
             uncovered_total += int(t_info["uncovered_px"])
 
             core = tile_coadd[off_y : off_y + (y1 - y0), off_x : off_x + (x1 - x0)]
@@ -642,11 +677,16 @@ def _coadd_channel_tiled(
         "blend_mode": blend_mode,
         "n_tiles": n_tiles,
         "tile_grid": [len(y_tiles), len(x_tiles)],
-        "n_angles": n_angles,
+        "n_angles_requested": n_angles,
+        "tile_n_angles": tile_n_angles,
         "n_iter_refine": n_iter_refine,
         "frc_floor": frc_floor,
         "bg_order": bg_order,
         "reject_sigma": reject_sigma,
+        "phase_mode": phase_mode,
+        "shift_scope": shift_scope,
+        "tile_shift_max_px": round(float(np.max(tile_shift_max)) if tile_shift_max else 0.0, 4),
+        "tile_odd_phase_med_rad": round(float(np.median(tile_odd_med)) if tile_odd_med else 0.0, 4),
         "masked_frac_mean": round(float(np.mean(masked_fracs)) if masked_fracs else 0.0, 6),
         "rejected_frac_mean": round(float(np.mean(rejected_fracs)) if rejected_fracs else 0.0, 6),
         "uncovered_px_sum": uncovered_total,
@@ -671,7 +711,7 @@ def cross_frc_proper_coadd_tiled(
     overlap: int = 128,
     guard_px: int = 48,
     blend_mode: str = "cosine",
-    n_angles: int = 1,
+    n_angles: Union[int, str] = "auto",
     n_iter_refine: int = 3,
     frc_floor: float = 0.03,
     smooth_radial_sigma: float = 1.4,
@@ -680,6 +720,9 @@ def cross_frc_proper_coadd_tiled(
     reject_sigma: Optional[float] = None,
     reject_grad_scale: float = 0.5,
     mask_zero_borders: bool = True,
+    phase_mode: str = "none",
+    shift_scope: str = "tile",
+    max_shift: float = 8.0,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Run isoplanatic tiled Cross-Power Proper Coaddition on an in-memory `(N, H, W)` or `(N, C, H, W)` stack."""
     with _FrameSource(np.asarray(cube, dtype=np.float32)) as src:
@@ -698,6 +741,9 @@ def cross_frc_proper_coadd_tiled(
             reject_sigma=reject_sigma,
             reject_grad_scale=reject_grad_scale,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            shift_scope=shift_scope,
+            max_shift=max_shift,
         )
 
 
@@ -707,7 +753,7 @@ def cross_frc_proper_coadd_files(
     overlap: int = 128,
     guard_px: int = 48,
     blend_mode: str = "cosine",
-    n_angles: int = 1,
+    n_angles: Union[int, str] = "auto",
     n_iter_refine: int = 3,
     frc_floor: float = 0.03,
     smooth_radial_sigma: float = 1.4,
@@ -716,6 +762,9 @@ def cross_frc_proper_coadd_files(
     reject_sigma: Optional[float] = None,
     reject_grad_scale: float = 0.5,
     mask_zero_borders: bool = True,
+    phase_mode: str = "none",
+    shift_scope: str = "tile",
+    max_shift: float = 8.0,
 ) -> Tuple[np.ndarray, Dict[str, Any], Optional[Any]]:
     """Stream aligned FITS or `.npy` files directly from disk via isoplanatic tiling.
 
@@ -727,7 +776,6 @@ def cross_frc_proper_coadd_files(
         header = src.header
         resolved_tile = _resolve_tile_size(tile_size, src.height, src.width)
         if resolved_tile <= 0:
-            # Monolithic fallback reading each channel once
             t0 = time.perf_counter()
             if not src.is_multichannel:
                 cube = src.read_slice(0, 0, src.height, 0, src.width)
@@ -742,6 +790,8 @@ def cross_frc_proper_coadd_files(
                     reject_sigma=reject_sigma,
                     reject_grad_scale=reject_grad_scale,
                     mask_zero_borders=mask_zero_borders,
+                    phase_mode=phase_mode,
+                    max_shift=max_shift,
                 )
                 return coadd, info, header
             out_c = []
@@ -759,6 +809,8 @@ def cross_frc_proper_coadd_files(
                     reject_sigma=reject_sigma,
                     reject_grad_scale=reject_grad_scale,
                     mask_zero_borders=mask_zero_borders,
+                    phase_mode=phase_mode,
+                    max_shift=max_shift,
                 )
                 out_c.append(c_img)
                 ch_infos[f"ch{ch}"] = c_info
@@ -766,9 +818,10 @@ def cross_frc_proper_coadd_files(
                 "method": "cross_frc_proper_coadd_rgb",
                 "n_frames": src.n_frames,
                 "n_channels": src.n_channels,
-                "n_angles": n_angles,
+                "n_angles_requested": n_angles,
                 "bg_order": bg_order,
                 "reject_sigma": reject_sigma,
+                "phase_mode": phase_mode,
                 "channels": ch_infos,
                 "elapsed_s": round(time.perf_counter() - t0, 2),
             }, header
@@ -788,6 +841,9 @@ def cross_frc_proper_coadd_files(
             reject_sigma=reject_sigma,
             reject_grad_scale=reject_grad_scale,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            shift_scope=shift_scope,
+            max_shift=max_shift,
         )
         return coadd, info, header
 
@@ -798,7 +854,7 @@ def _run_source_tiled(
     overlap: int,
     guard_px: int,
     blend_mode: str,
-    n_angles: int,
+    n_angles: Union[int, str],
     n_iter_refine: int,
     frc_floor: float,
     smooth_radial_sigma: float,
@@ -807,6 +863,9 @@ def _run_source_tiled(
     reject_sigma: Optional[float],
     reject_grad_scale: float,
     mask_zero_borders: bool,
+    phase_mode: str = "none",
+    shift_scope: str = "tile",
+    max_shift: float = 8.0,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     if not src.is_multichannel:
         return _coadd_channel_tiled(
@@ -825,6 +884,9 @@ def _run_source_tiled(
             reject_sigma=reject_sigma,
             reject_grad_scale=reject_grad_scale,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            shift_scope=shift_scope,
+            max_shift=max_shift,
         )
 
     t0 = time.perf_counter()
@@ -847,6 +909,9 @@ def _run_source_tiled(
             reject_sigma=reject_sigma,
             reject_grad_scale=reject_grad_scale,
             mask_zero_borders=mask_zero_borders,
+            phase_mode=phase_mode,
+            shift_scope=shift_scope,
+            max_shift=max_shift,
         )
         out_c.append(c_img)
         ch_infos[f"ch{ch}"] = c_info
@@ -859,9 +924,11 @@ def _run_source_tiled(
         "overlap": overlap if blend_mode == "cosine" else 0,
         "guard_px": guard_px,
         "blend_mode": blend_mode,
-        "n_angles": n_angles,
+        "n_angles_requested": n_angles,
         "bg_order": bg_order,
         "reject_sigma": reject_sigma,
+        "phase_mode": phase_mode,
+        "shift_scope": shift_scope,
         "channels": ch_infos,
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }
